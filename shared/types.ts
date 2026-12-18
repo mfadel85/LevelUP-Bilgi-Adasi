@@ -2,7 +2,7 @@
 // NOTE: keep this file "erasable" TypeScript only (no enums/namespaces) so Node can run it directly.
 
 export type Grade = 1 | 2 | 3 | 4;
-export type SubjectId = 'math' | 'turkce' | 'bilsem';
+export type SubjectId = 'math' | 'turkce' | 'fen' | 'bilsem';
 export type Level = 1 | 2 | 3 | 4 | 5;
 
 export type QuestionType = 'multiple_choice' | 'number_input' | 'text_input' | 'read_aloud';
@@ -33,7 +33,8 @@ export type Visual =
   | { kind: 'b_cubes'; cols: number[][] } // heights[row][col]
   | { kind: 'b_shapes'; shape: 'tri' | 'rect'; parts: number }
   | { kind: 'b_words'; lines: string[] }
-  | { kind: 'b_cipher'; sampleWord: string; sampleCode: string; targetWord: string };
+  | { kind: 'b_cipher'; sampleWord: string; sampleCode: string; targetWord: string }
+  | { kind: 'f_magnet'; left: ['N' | 'S', 'N' | 'S']; right: ['N' | 'S', 'N' | 'S'] };
 
 export interface Question {
   id: string;

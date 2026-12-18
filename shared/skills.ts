@@ -27,6 +27,7 @@ export interface SubjectDef {
 export const SUBJECTS: SubjectDef[] = [
   { id: 'math', name: 'Matematik', place: 'Matematik Adası', emoji: '🔢', color: '#7cc6fe', image: 'seed/map/math.jpg' },
   { id: 'turkce', name: 'Türkçe', place: 'Türkçe Ormanı', emoji: '📖', color: '#9be3a8', image: 'seed/map/turkce.jpg' },
+  { id: 'fen', name: 'Fen Bilimleri', place: 'Fen Laboratuvarı', emoji: '🔬', color: '#fda4af', image: '' },
   { id: 'bilsem', name: 'BİLSEM', place: 'BİLSEM Kalesi', emoji: '🧩', color: '#d7b8ff', image: 'seed/map/bilsem.jpg' },
 ];
 
@@ -85,6 +86,16 @@ export const SKILLS: SkillDef[] = [
     id: 'b1.logic', subject: 'bilsem', grade: 1, name: 'Dikkat & Sayma', short: 'Dikkat', emoji: '🧊', source: 'generator',
     description: 'Birim küpler, şekil sayma ve kelime avı',
     levels: ['Kolay küpler ve şekiller', 'Kelime avı ve küp sayma', 'Orta küpler ve üçgenler', 'Çok katlı küpler', 'Zor dikkat ve sayma'],
+  },
+  {
+    id: 'f4.force', subject: 'fen', grade: 4, name: 'Kuvvet ve Mıknatıslar', short: 'Kuvvet & Mıknatıs', emoji: '🧲', source: 'generator',
+    description: 'Kuvvetin etkileri, esnek cisimler ve mıknatıs kutupları',
+    levels: ['Kuvvetin temel etkileri', 'Esnek cisimler ve kuvvet yönü', 'Mıknatıs kutupları (iter/çeker)', 'Mıknatısın çektiği maddeler', 'Karma kuvvet & mıknatıs soruları'],
+  },
+  {
+    id: 'f4.food', subject: 'fen', grade: 4, name: 'Besinlerimiz', short: 'Besinler', emoji: '🥗', source: 'generator',
+    description: 'Besin içerikleri, su, mineraller ve sağlıklı beslenme',
+    levels: ['Temel besin grupları', 'Besinlerin vücuttaki görevleri', 'Su ve mineraller (Doğru/Yanlış)', 'Besin içerikleri eşleştirme', 'Dengeli beslenme ve sağlık'],
   },
 ];
 

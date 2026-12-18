@@ -117,5 +117,24 @@ export function MathVisual({ visual }: { visual: Visual }) {
     );
   }
 
+  if (visual.kind === 'f_magnet') {
+    const poleColor = (p: 'N' | 'S') => (p === 'N' ? '#ef4444' : '#94a3b8');
+    const drawMagnet = (x: number, poles: ['N' | 'S', 'N' | 'S']) => (
+      <g>
+        <rect x={x} y="25" width="52" height="44" rx="4" fill={poleColor(poles[0])} stroke="#334155" strokeWidth="3" />
+        <rect x={x + 52} y="25" width="52" height="44" rx="4" fill={poleColor(poles[1])} stroke="#334155" strokeWidth="3" />
+        <text x={x + 26} y="54" textAnchor="middle" fontSize="20" fontWeight="900" fill="#ffffff">{poles[0]}</text>
+        <text x={x + 78} y="54" textAnchor="middle" fontSize="20" fontWeight="900" fill="#ffffff">{poles[1]}</text>
+      </g>
+    );
+    return (
+      <svg viewBox="0 0 280 94" className="w-72 h-24 mx-auto">
+        {drawMagnet(16, visual.left)}
+        <text x="140" y="55" textAnchor="middle" fontSize="22" fontWeight="900" fill="#475569">↔</text>
+        {drawMagnet(160, visual.right)}
+      </svg>
+    );
+  }
+
   return null;
 }

@@ -172,7 +172,7 @@ export function WorldMap() {
         )}
 
         {/* Islands Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 my-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 my-2">
           {allSubjects.map((subj, idx) => {
             const enabled = activeSubjects.some((s) => s.id === subj.id);
             const isBilsem = subj.id === 'bilsem';
@@ -190,8 +190,15 @@ export function WorldMap() {
                   enabled ? 'cursor-pointer hover:border-sky-300' : 'opacity-70 cursor-not-allowed grayscale-[30%]'
                 }`}
               >
-                <div className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-sky-50 border-2 border-white shadow-inner">
-                  <img src={`/media/${subj.image}`} alt={subj.place} className="w-full h-full object-cover" />
+                <div className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-gradient-to-br from-rose-100 via-amber-50 to-sky-100 border-2 border-white shadow-inner flex items-center justify-center">
+                  {subj.image ? (
+                    <img src={`/media/${subj.image}`} alt={subj.place} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="flex flex-col items-center gap-1 select-none">
+                      <span className="text-6xl">{subj.emoji}</span>
+                      <span className="text-2xl">🧲 🥗</span>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="text-xl font-black text-slate-800">{subj.place}</div>

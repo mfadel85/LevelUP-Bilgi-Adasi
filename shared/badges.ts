@@ -22,6 +22,8 @@ export const BADGES: BadgeDef[] = [
   { id: 'b1.pattern_master', name: 'Örüntü Dehası', description: 'BİLSEM Örüntüde 5. zorluğa ulaş', emoji: '🧩', bonus: 70 },
   { id: 'b1.visual_master', name: 'Görsel Usta', description: 'BİLSEM Görselde 5. zorluğa ulaş', emoji: '🪞', bonus: 70 },
   { id: 'b1.logic_master', name: 'Dikkat Şampiyonu', description: 'BİLSEM Dikkatte 5. zorluğa ulaş', emoji: '🧊', bonus: 70 },
+  { id: 'f4.force_master', name: 'Mıknatıs Ustası', description: 'Kuvvet ve Mıknatıslarda 5. zorluğa ulaş', emoji: '🧲', bonus: 70 },
+  { id: 'f4.food_master', name: 'Besin Uzmanı', description: 'Besinlerimizde 5. zorluğa ulaş', emoji: '🥗', bonus: 70 },
 ];
 
 export interface BadgeStats {
