@@ -53,23 +53,23 @@ export const SKILLS: SkillDef[] = [
   },
   {
     id: 'm4.mul', subject: 'math', grade: 4, name: 'Çarpma', short: 'Çarpma', emoji: '✖️', source: 'generator',
-    description: 'Çarpım tablosundan çok basamaklı çarpmaya',
-    levels: ['Çarpım tablosu 1-5', 'Çarpım tablosu 6-10', '2 basamak × 1 basamak', '3 basamak × 1 basamak, 2×2 basamak', '3 basamak × 2 basamak, problemler'],
+    description: '2 ve 3 basamaklı çarpmalar ve çok adımlı problemler',
+    levels: ['2 basamak × 1 basamak (kolay)', '2 basamak × 1 basamak (zor)', '3 basamak × 1 basamak', '2 basamak × 2 basamak', '3×2 basamak ve çok adımlı problemler'],
   },
   {
     id: 'm4.div', subject: 'math', grade: 4, name: 'Bölme', short: 'Bölme', emoji: '➗', source: 'generator',
-    description: 'Kalansız ve kalanlı bölme',
-    levels: ['Tablo 1-5, kalansız', 'Tablo 6-10, kalansız', '2 basamaklı ÷ 1 basamaklı', 'Kalanlı bölme', '3 basamaklı ÷ 1 basamaklı, problemler'],
+    description: '2-4 basamaklı kalansız ve kalanlı bölme',
+    levels: ['2 basamaklı ÷ 1 basamaklı', '2 basamaklı kalanlı bölme', '3 basamaklı ÷ 1 basamaklı', '3 basamaklı kalanlı ve bölünen bulma', '2 basamaklıya bölme ve problemler'],
   },
   {
     id: 'm4.frac', subject: 'math', grade: 4, name: 'Kesirler', short: 'Kesirler', emoji: '🍕', source: 'generator',
-    description: 'Şekille kesir okuma, karşılaştırma ve problemler',
-    levels: ['Şekildeki kesri bul', 'Paydası eşit karşılaştırma', 'Birim kesir ve bütünü bulma', 'Çokluğun kesrini bulma', 'Kesir problemleri'],
+    description: 'Kesir okuma, karşılaştırma, bütünü bulma ve problemler',
+    levels: ['Şekildeki kesri bul', 'Payı eşit kesir karşılaştırma', 'Çokluğun kesrini bulma', 'Kesri verilen bütünü bulma', 'Çok adımlı kesir problemleri'],
   },
   {
     id: 'm4.geo', subject: 'math', grade: 4, name: 'Geometri', short: 'Geometri', emoji: '📐', source: 'generator',
-    description: 'Şekiller, açılar, çevre ve alan',
-    levels: ['Temel şekiller ve kenarlar', 'Açı çeşitleri (dar/dik/geniş)', 'Kare ve dikdörtgen çevresi', 'Kare ve dikdörtgen alanı', 'Çevre ve alan problemleri'],
+    description: 'Açılar, tümler/bütünler, çevre ve alan problemleri',
+    levels: ['Açı çeşitleri (dar/dik/geniş)', '90° ve 180° açı tamamlama', 'Çevreden kenar bulma', 'Çevreden alan hesaplama', 'Alan ve çevre problemleri'],
   },
   {
     id: 'b1.pattern', subject: 'bilsem', grade: 1, name: 'Örüntü & Şifre', short: 'Örüntü', emoji: '🧩', source: 'generator',

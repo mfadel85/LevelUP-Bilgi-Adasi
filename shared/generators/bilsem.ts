@@ -14,7 +14,7 @@ function makeUniqueGridChoices(rng: Rng, correct: BilsemGridData, mutate: () => 
   const seen = new Set<string>([gridKey(correct)]);
   const list: BilsemGridData[] = [correct];
   let guard = 0;
-  while (list.length < 3 && guard++ < 80) {
+  while (list.length < 3 && guard++ < 100) {
     const d = mutate();
     const k = gridKey(d);
     if (!seen.has(k)) {
@@ -22,7 +22,6 @@ function makeUniqueGridChoices(rng: Rng, correct: BilsemGridData, mutate: () => 
       list.push(d);
     }
   }
-  // fallback flip if needed
   while (list.length < 3) {
     const cells = [...correct.cells];
     const idx = list.length % cells.length;
@@ -37,8 +36,34 @@ function makeUniqueGridChoices(rng: Rng, correct: BilsemGridData, mutate: () => 
   };
 }
 
+function mirrorCells(cells: (string | null)[], size: 2 | 3): (string | null)[] {
+  const out = [...cells];
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      out[r * size + (size - 1 - c)] = cells[r * size + c];
+    }
+  }
+  return out;
+}
+
+function rotateCells90(cells: (string | null)[], size: 2 | 3): (string | null)[] {
+  const out = [...cells];
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      out[c * size + (size - 1 - r)] = cells[r * size + c];
+    }
+  }
+  return out;
+}
+
+function rotateIdx90(idx: number, size: 2 | 3): number {
+  const r = Math.floor(idx / size);
+  const c = idx % size;
+  return c * size + (size - 1 - r);
+}
+
 // =====================================================================
-// 1. b1.pattern: Sayı dizisi, 3x3 Matris, Kelime Şifresi
+// 1. b1.pattern: Zor Sayı Dizileri, 3x3 Matris, Kelime Şifresi
 // =====================================================================
 
 export function genBilsemPattern(level: Level, rng: Rng): Question {
@@ -46,30 +71,45 @@ export function genBilsemPattern(level: Level, rng: Rng): Question {
   const kind = randInt(rng, 0, 2);
 
   if (kind === 0) {
-    // Number sequence
     let seq: number[] = [];
     let exp = '';
-    if (level <= 2) {
-      const step = pick(rng, [2, 3, 4, 5, 10]);
-      const start = randInt(rng, 1, 20);
+    if (level === 1) {
+      const step = pick(rng, [4, 6, 7, 8, 9]);
+      const start = randInt(rng, 5, 25);
       seq = Array.from({ length: 6 }, (_, i) => start + i * step);
       exp = `Sayılar her adımda ${step} artıyor: ${seq[4]} + ${step} = ${seq[5]}.`;
-    } else if (level <= 4) {
-      const step = pick(rng, [3, 4, 6, 7, 8, -2, -3]);
-      const start = step < 0 ? randInt(rng, 30, 50) : randInt(rng, 2, 15);
-      seq = Array.from({ length: 6 }, (_, i) => start + i * step);
-      exp = step > 0
-        ? `Sayılar ${step}'er artıyor: ${seq[4]} + ${step} = ${seq[5]}.`
-        : `Sayılar ${-step}'er azalıyor: ${seq[4]} - ${-step} = ${seq[5]}.`;
-    } else {
-      // +1, +2, +3, +4, +5
-      const start = randInt(rng, 1, 10);
+    } else if (level === 2) {
+      // Alternating +a, -b
+      const a = randInt(rng, 5, 9);
+      const b = randInt(rng, 2, a - 2);
+      const start = randInt(rng, 8, 20);
       seq = [start];
-      for (let i = 1; i <= 5; i++) seq.push(seq[i - 1] + i);
-      exp = `Artış miktarı her adımda 1 artıyor (+1, +2, +3, +4, +5): ${seq[4]} + 5 = ${seq[5]}.`;
+      for (let i = 1; i < 6; i++) seq.push(seq[i - 1] + (i % 2 === 1 ? a : -b));
+      exp = `Kural dönüşümlü (+${a}, -${b}): ${seq[4]} + ${a} = ${seq[5]}.`;
+    } else if (level === 3) {
+      // Growing step: +2, +4, +6, +8, +10
+      const start = randInt(rng, 2, 12);
+      const mult = pick(rng, [1, 2]);
+      seq = [start];
+      for (let i = 1; i < 6; i++) seq.push(seq[i - 1] + i * mult);
+      exp = `Artış her adımda ${mult} büyüyor (+${mult}, +${2 * mult}, ...): ${seq[4]} + ${5 * mult} = ${seq[5]}.`;
+    } else if (level === 4) {
+      // x2 + k or x2 - k
+      const start = randInt(rng, 2, 5);
+      const k = pick(rng, [1, 2, -1]);
+      seq = [start];
+      for (let i = 1; i < 6; i++) seq.push(seq[i - 1] * 2 + k);
+      exp = `Kural: Her sayı 2 ile çarpılıp ${k >= 0 ? `${k} ekleniyor` : `${-k} çıkarılıyor`}: (${seq[4]} × 2) ${k >= 0 ? `+ ${k}` : `- ${-k}`} = ${seq[5]}.`;
+    } else {
+      // Fibonacci-like: next = sum of previous two
+      const a = randInt(rng, 2, 6);
+      const b = randInt(rng, 3, 9);
+      seq = [a, b];
+      for (let i = 2; i < 6; i++) seq.push(seq[i - 1] + seq[i - 2]);
+      exp = `Her sayı kendinden önceki iki sayının toplamıdır: ${seq[3]} + ${seq[4]} = ${seq[5]}.`;
     }
     const ans = seq[5];
-    const { choices, answer } = numberChoices(rng, ans, 3, 4, 1);
+    const { choices, answer } = numberChoices(rng, ans, 3, Math.max(4, Math.round(ans * 0.15)), 1);
     return {
       ...base, type: 'multiple_choice',
       prompt: 'Sayıların dizilişine göre ? yerine hangi sayı gelmelidir?',
@@ -79,10 +119,15 @@ export function genBilsemPattern(level: Level, rng: Rng): Question {
   }
 
   if (kind === 1) {
-    // 3x3 Shape & Color Matrix
     const shapes = shuffle(rng, [...SHAPES]).slice(0, 3);
     const colors = shuffle(rng, [...PALETTE]).slice(0, 3);
-    const rows = shapes.map((shape) => colors.map((color) => ({ shape, color })));
+    // Shift colors per row (Latin square) for level >= 3 so both shape & color vary across rows!
+    const rows = shapes.map((shape, rIdx) =>
+      [0, 1, 2].map((cIdx) => ({
+        shape,
+        color: level >= 3 ? colors[(cIdx + rIdx) % 3] : colors[cIdx],
+      })),
+    );
     const target = rows[2][2];
     const dist1 = { shape: rows[1][2].shape, color: target.color };
     const dist2 = { shape: target.shape, color: rows[2][1].color };
@@ -94,27 +139,27 @@ export function genBilsemPattern(level: Level, rng: Rng): Question {
       visual: { kind: 'b_matrix', rows },
       choices: opts.map((o) => ({ visual: { kind: 'b_matrix', rows: [[o]] } })),
       answer,
-      explanation: `3. satırın şekli ve 3. sütunun rengi birleşir.`,
+      explanation: level >= 3
+        ? `Her satırda aynı şekil var ve her renk bir kez kullanılıyor.`
+        : `3. satırın şekli ve 3. sütunun rengi birleşir.`,
     };
   }
 
-  // Letter -> digit cipher
   const pairs: [string, string][] = [
-    ['İPEK', 'KEPEK'],
-    ['ABLA', 'BABA'],
-    ['KARE', 'KEK'],
-    ['EŞEK', 'KEK'],
-    ['PARA', 'ARA'],
-    ['MASA', 'ASMA'],
-    ['ELMA', 'LALE'],
-    ['OKUL', 'KOLU'],
+    ['KARTAL', 'TARAK'],
+    ['KALEMLİK', 'KELİME'],
+    ['PAPATYA', 'YAPAY'],
+    ['MERDİVEN', 'DERİN'],
+    ['PORTAKAL', 'KARTOP'],
+    ['KELEBEK', 'BEKLE'],
+    ['KARANFİL', 'FİNAL'],
   ];
   const [sampleWord, targetWord] = pick(rng, pairs);
   const digits = shuffle(rng, ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
   const map = new Map<string, string>();
   let dIdx = 0;
   for (const ch of sampleWord + targetWord) {
-    if (!map.has(ch)) map.set(ch, digits[dIdx++]);
+    if (!map.has(ch)) map.set(ch, digits[dIdx++ % digits.length]);
   }
   const codeOf = (w: string) => [...w].map((c) => map.get(c)!).join('');
   const sampleCode = codeOf(sampleWord);
@@ -138,19 +183,17 @@ export function genBilsemPattern(level: Level, rng: Rng): Question {
 }
 
 // =====================================================================
-// 2. b1.visual: Kare Birleştirme, Negatif, Ayna, Döndürme
+// 2. b1.visual: 3x3 Birleştirme, Negatif, Ayna, Döndürme
 // =====================================================================
 
 export function genBilsemVisual(level: Level, rng: Rng): Question {
   const base = { id: genId('b1vis'), skill: 'b1.visual', grade: 1, difficulty: level, source: 'generator' as const };
-  const kind = level === 1 ? pick(rng, [1, 2]) : randInt(rng, 0, 3);
+  const kind = randInt(rng, 0, 3);
 
   if (kind === 0) {
-    // Grid overlay (1 + 2 = ?)
     const c1 = PALETTE[0], c2 = PALETTE[1];
-    const aCells: (string | null)[] = Array.from({ length: 9 }, () => (rng() < 0.35 ? c1 : null));
-    const bCells: (string | null)[] = Array.from({ length: 9 }, (_, i) => (!aCells[i] && rng() < 0.4 ? c2 : null));
-    // ensure at least 2 colored in each
+    const aCells: (string | null)[] = Array.from({ length: 9 }, () => (rng() < 0.4 ? c1 : null));
+    const bCells: (string | null)[] = Array.from({ length: 9 }, (_, i) => (!aCells[i] && rng() < 0.45 ? c2 : null));
     aCells[0] = c1; bCells[4] = bCells[4] ?? (aCells[4] ? null : c2);
     const resCells = aCells.map((v, i) => v ?? bCells[i]);
     const correct: BilsemGridData = { size: 3, cells: resCells };
@@ -170,7 +213,6 @@ export function genBilsemVisual(level: Level, rng: Rng): Question {
   }
 
   if (kind === 1) {
-    // Negative (black <-> white)
     const cells: (string | null)[] = Array.from({ length: 9 }, () => (rng() < 0.45 ? '#1e293b' : null));
     cells[0] = '#1e293b'; cells[8] = null;
     const negCells = cells.map((c) => (c ? null : '#1e293b'));
@@ -191,53 +233,66 @@ export function genBilsemVisual(level: Level, rng: Rng): Question {
   }
 
   if (kind === 2) {
-    // Vertical mirror of 2x2 grid
+    // 3x3 Mirror reflection!
+    const size: 2 | 3 = level === 1 ? 2 : 3;
+    const len = size * size;
     const cols = shuffle(rng, [...PALETTE]);
-    const cells = [cols[0], cols[1], cols[2], null];
-    const dot = randInt(rng, 0, 3);
-    const mirrorMap = [1, 0, 3, 2];
-    const resCells = mirrorMap.map((i) => cells[i]);
-    const resDot = mirrorMap.indexOf(dot);
-    const correct: BilsemGridData = { size: 2, cells: resCells, dot: resDot };
+    const cells: (string | null)[] = Array.from({ length: len }, () => (rng() < 0.6 ? pick(rng, cols.slice(0, 3)) : null));
+    const dot = randInt(rng, 0, len - 1);
+    const resCells = mirrorCells(cells, size);
+    const r = Math.floor(dot / size), c = dot % size;
+    const resDot = r * size + (size - 1 - c);
+    const correct: BilsemGridData = { size, cells: resCells, dot: resDot };
     const { choices, answer } = makeUniqueGridChoices(rng, correct, () => {
-      const perm = shuffle(rng, [0, 1, 2, 3]);
-      return { size: 2, cells: perm.map((i) => cells[i]), dot: randInt(rng, 0, 3) };
+      const mutated = [...resCells];
+      const i = randInt(rng, 0, len - 1);
+      const j = randInt(rng, 0, len - 1);
+      [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
+      return { size, cells: mutated, dot: rng() < 0.5 ? resDot : randInt(rng, 0, len - 1) };
     });
     return {
       ...base, type: 'multiple_choice',
       prompt: 'Şeklin aynadaki görüntüsü hangisidir?',
-      visual: { kind: 'b_mirror', grid: { size: 2, cells, dot } },
+      visual: { kind: 'b_mirror', grid: { size, cells, dot } },
       choices, answer,
       explanation: 'Aynada sağdaki kareler sola, soldaki kareler sağa geçer.',
     };
   }
 
-  // Rotation 90 or 180 clockwise of 2x2 grid
-  const deg: 90 | 180 = level <= 2 ? 180 : pick(rng, [90, 180]);
+  // 3x3 Rotation (90° or 180° clockwise)
+  const size: 2 | 3 = level <= 2 ? 2 : 3;
+  const len = size * size;
+  const deg: 90 | 180 = pick(rng, [90, 180]);
   const cols = shuffle(rng, [...PALETTE]);
-  const cells = [cols[0], cols[1], cols[2], cols[3]];
-  const dot = randInt(rng, 0, 3);
-  const rot90 = [2, 0, 3, 1];
-  const rot180 = [3, 2, 1, 0];
-  const map = deg === 90 ? rot90 : rot180;
-  const resCells = map.map((i) => cells[i]);
-  const resDot = map.indexOf(dot);
-  const correct: BilsemGridData = { size: 2, cells: resCells, dot: resDot };
+  const cells: (string | null)[] = Array.from({ length: len }, () => (rng() < 0.65 ? pick(rng, cols.slice(0, 3)) : null));
+  const dot = randInt(rng, 0, len - 1);
+
+  let resCells = rotateCells90(cells, size);
+  let resDot = rotateIdx90(dot, size);
+  if (deg === 180) {
+    resCells = rotateCells90(resCells, size);
+    resDot = rotateIdx90(resDot, size);
+  }
+
+  const correct: BilsemGridData = { size, cells: resCells, dot: resDot };
   const { choices, answer } = makeUniqueGridChoices(rng, correct, () => {
-    const perm = shuffle(rng, [0, 1, 2, 3]);
-    return { size: 2, cells: perm.map((i) => cells[i]), dot: randInt(rng, 0, 3) };
+    const mutated = [...resCells];
+    const i = randInt(rng, 0, len - 1);
+    const j = randInt(rng, 0, len - 1);
+    [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
+    return { size, cells: mutated, dot: rng() < 0.5 ? resDot : randInt(rng, 0, len - 1) };
   });
   return {
     ...base, type: 'multiple_choice',
     prompt: `Şekil saat yönünde ${deg}° döndürülürse hangi görüntü elde edilir?`,
-    visual: { kind: 'b_rotate', grid: { size: 2, cells, dot }, deg },
+    visual: { kind: 'b_rotate', grid: { size, cells, dot }, deg },
     choices, answer,
     explanation: `Saat yönünde ${deg}° döndürüldüğünde her kare yeni yerine geçer.`,
   };
 }
 
 // =====================================================================
-// 3. b1.logic: Birim Küpler, Şekil Sayma, Kelime Avı
+// 3. b1.logic: Çok Katlı Küpler, Şekil Sayma, Kelime Avı
 // =====================================================================
 
 export function genBilsemLogic(level: Level, rng: Rng): Question {
@@ -245,10 +300,9 @@ export function genBilsemLogic(level: Level, rng: Rng): Question {
   const kind = randInt(rng, 0, 2);
 
   if (kind === 0) {
-    // Unit cubes counting (2x2 or 2x3 base)
-    const rows = level <= 2 ? 2 : 2;
-    const colsCount = level <= 2 ? 2 : 3;
-    const maxH = level <= 2 ? 2 : 3;
+    const rows = level >= 3 ? 3 : 2;
+    const colsCount = level >= 2 ? 3 : 2;
+    const maxH = level >= 4 ? 4 : 3;
     const cols: number[][] = [];
     let total = 0;
     for (let r = 0; r < rows; r++) {
@@ -260,48 +314,46 @@ export function genBilsemLogic(level: Level, rng: Rng): Question {
       }
       cols.push(row);
     }
-    const { choices, answer } = numberChoices(rng, total, 3, 2, 3);
+    const { choices, answer } = numberChoices(rng, total, 3, 2, 4);
     return {
       ...base, type: 'multiple_choice',
-      prompt: 'Şekil kaç birim küpten oluşmaktadır?',
+      prompt: 'Şekil kaç birim küpten oluşmaktadır? (Görünmeyen alt küpleri unutma!)',
       visual: { kind: 'b_cubes', cols },
       choices, answer,
-      explanation: `Üst üste duran küpleri sütun sütun sayarsak toplam ${total} birim küp vardır.`,
+      explanation: `Üstteki küplerin altında gizli küpler vardır. Sütun sütun sayarsak toplam ${total} birim küp vardır.`,
     };
   }
 
   if (kind === 1) {
-    // Count triangles or rectangles
     const shape = rng() < 0.5 ? 'tri' : 'rect';
-    const parts = randInt(rng, 2, level >= 4 ? 4 : 3);
-    // n adjacent parts -> n*(n+1)/2 shapes
+    const parts = randInt(rng, level >= 3 ? 4 : 3, level >= 4 ? 6 : 5);
     const total = (parts * (parts + 1)) / 2;
-    const { choices, answer } = numberChoices(rng, total, 3, 2, 2);
+    const { choices, answer } = numberChoices(rng, total, 3, 3, 3);
     const label = shape === 'tri' ? 'üçgen' : 'dikdörtgen';
     return {
       ...base, type: 'multiple_choice',
       prompt: `Şekilde toplam kaç tane ${label} vardır?`,
       visual: { kind: 'b_shapes', shape, parts },
       choices, answer,
-      explanation: `Tekli ${parts} tane + ikili/üçlü birleşimler ile toplam ${total} ${label} vardır.`,
+      explanation: `Tekli ${parts} tane + ikili, üçlü birleşimler ile toplam ${total} ${label} vardır (${parts}×${parts + 1}÷2 = ${total}).`,
     };
   }
 
-  // Word hunt
   const words = [
-    { target: 'DENİZ', fakes: ['DNEİZ', 'DENİA', 'DENZİ'] },
-    { target: 'BALIK', fakes: ['BAILK', 'BALİK', 'BAKIL'] },
-    { target: 'KALEM', fakes: ['KELEM', 'KALEN', 'KLAEM'] },
-    { target: 'SİMİT', fakes: ['SİNİT', 'SİMİİ', 'SİMTİ'] },
-    { target: 'ÇİÇEK', fakes: ['CİÇEK', 'ÇİCEK', 'ÇİKİK'] },
+    { target: 'DENİZ', fakes: ['DNEİZ', 'DENİA', 'DENZİ', 'BENİZ'] },
+    { target: 'BALIK', fakes: ['BAILK', 'BALİK', 'BAKIL', 'DALIK'] },
+    { target: 'KALEM', fakes: ['KELEM', 'KALEN', 'KLAEM', 'KALME'] },
+    { target: 'SİMİT', fakes: ['SİNİT', 'SİMİİ', 'SİMTİ', 'ŞİMİT'] },
+    { target: 'ÇİÇEK', fakes: ['CİÇEK', 'ÇİCEK', 'ÇİKİK', 'ÇİÇKE'] },
   ];
   const w = pick(rng, words);
+  const rowCount = level >= 3 ? 4 : 3;
   let targetCount = 0;
   const lines: string[] = [];
-  for (let r = 0; r < 3; r++) {
+  for (let r = 0; r < rowCount; r++) {
     let line = '';
     for (let c = 0; c < 3; c++) {
-      if (rng() < 0.55) {
+      if (rng() < 0.5) {
         line += w.target;
         targetCount++;
       } else {
