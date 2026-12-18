@@ -1,0 +1,181 @@
+import { motion } from 'motion/react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { levelForXp } from '../../../shared/engine.ts';
+import { AvatarSVG } from '../components/AvatarSVG.tsx';
+import { Mascot } from '../components/Mascot.tsx';
+import { TopBar } from '../components/TopBar.tsx';
+import { api, setParentToken } from '../lib/api.ts';
+import { playClick } from '../lib/audio.ts';
+import { useAppStore } from '../store/useAppStore.ts';
+
+export function WhoIsPlaying() {
+  const nav = useNavigate();
+  const { bootstrap, selectProfile, init, loading, error } = useAppStore();
+
+  // First-run setup state
+  const [setupPw, setSetupPw] = useState('');
+  const [kids, setKids] = useState([{ name: '', grade: 1, color: '#ff7eb6' }]);
+  const [setupErr, setSetupErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function pick(id: string) {
+    playClick();
+    await selectProfile(id);
+    nav('/map');
+  }
+
+  async function handleSetup(e: React.FormEvent) {
+    e.preventDefault();
+    setSetupErr('');
+    if (setupPw.length < 4) {
+      setSetupErr('Ebeveyn şifresi en az 4 karakter olmalı.');
+      return;
+    }
+    const validKids = kids.filter((k) => k.name.trim());
+    if (validKids.length === 0) {
+      setSetupErr('En az bir çocuk profili ekleyin.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.setupApp(setupPw, validKids);
+      setParentToken(res.token);
+      await init();
+    } catch (e: any) {
+      setSetupErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRestore(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setSetupErr('');
+    try {
+      await api.restoreBackup(file);
+      await init();
+    } catch (e: any) {
+      setSetupErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-sky-100 via-teal-50 to-amber-50 flex flex-col">
+      <TopBar />
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-8 flex flex-col items-center justify-center gap-8">
+        <Mascot
+          pose="happy"
+          message={bootstrap?.needsSetup ? 'Bilgi Ormanı\'na hoş geldin! Hadi ilk kurulumu yapalım.' : 'Hoş geldin! Bugün kim oynuyor?'}
+          size={96}
+        />
+
+        {error && <div className="kid-card p-4 text-rose-600 font-bold">{error}</div>}
+        {loading && !bootstrap && <div className="text-lg font-bold text-sky-700">Yükleniyor...</div>}
+
+        {bootstrap?.needsSetup ? (
+          <div className="kid-card p-6 w-full max-w-lg space-y-5">
+            <form onSubmit={handleSetup} className="space-y-4">
+              <div className="font-black text-lg text-slate-800">🆕 Yeni Kurulum</div>
+              <label className="block text-sm font-bold text-slate-700">
+                Ebeveyn Şifresi
+                <input
+                  type="password"
+                  value={setupPw}
+                  onChange={(e) => setSetupPw(e.target.value)}
+                  placeholder="En az 4 karakter"
+                  className="mt-1 w-full px-4 py-2.5 rounded-2xl border-2 border-slate-200"
+                />
+              </label>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-sm font-bold text-slate-700">
+                  <span>Çocuk Profilleri</span>
+                  <button
+                    type="button"
+                    onClick={() => setKids((prev) => [...prev, { name: '', grade: 1, color: '#60a5fa' }])}
+                    className="text-xs font-black px-3 py-1 rounded-full bg-sky-100 text-sky-800"
+                  >
+                    + Çocuk Ekle
+                  </button>
+                </div>
+                {kids.map((k, idx) => (
+                  <div key={idx} className="flex gap-2">
+                    <input
+                      value={k.name}
+                      onChange={(e) => setKids((prev) => prev.map((x, i) => (i === idx ? { ...x, name: e.target.value } : x)))}
+                      placeholder="İsim"
+                      className="flex-1 px-3 py-2 rounded-xl border-2 border-slate-200 text-sm font-bold"
+                    />
+                    <select
+                      value={k.grade}
+                      onChange={(e) => setKids((prev) => prev.map((x, i) => (i === idx ? { ...x, grade: Number(e.target.value) } : x)))}
+                      className="px-3 py-2 rounded-xl border-2 border-slate-200 text-sm font-bold"
+                    >
+                      {[1, 2, 3, 4].map((g) => <option key={g} value={g}>{g}. Sınıf</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              {setupErr && <div className="text-sm font-bold text-rose-600">{setupErr}</div>}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="kid-btn w-full py-3.5 bg-emerald-500 text-white text-lg shadow-[0_4px_0_#047857]"
+              >
+                {busy ? 'Kaydediliyor...' : 'Başla 🚀'}
+              </button>
+            </form>
+
+            <div className="border-t border-slate-200 pt-4 text-center space-y-2">
+              <div className="text-xs font-bold text-slate-500">Başka bir bilgisayardan yedeğin var mı?</div>
+              <label className="kid-btn inline-block px-5 py-2.5 bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-sm cursor-pointer">
+                ♻️ Yedek Dosyası Yükle (.zip)
+                <input type="file" accept=".zip" onChange={handleRestore} className="hidden" />
+              </label>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 w-full max-w-2xl">
+            {bootstrap?.profiles.map((p, idx) => {
+              const lvl = levelForXp(p.xp);
+              return (
+                <motion.button
+                  key={p.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: idx * 0.08 }}
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => pick(p.id)}
+                  className="kid-card p-6 flex flex-col items-center gap-4 hover:border-sky-300 transition cursor-pointer"
+                  style={{ boxShadow: `0 12px 0 ${p.color}55` }}
+                >
+                  <AvatarSVG avatar={p.avatar} size={156} />
+                  <div className="text-center">
+                    <div className="text-2xl font-black text-slate-800">{p.name}</div>
+                    <div className="text-sm font-extrabold text-slate-500 mt-0.5">{p.grade}. Sınıf</div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 font-black text-sm">
+                      🪙 {p.puan}
+                    </span>
+                    <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-800 font-black text-sm">
+                      ⭐ Seviye {lvl}
+                    </span>
+                  </div>
+                </motion.button>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,166 @@
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { karmaId, skillsFor, SUBJECTS } from '../../../shared/skills.ts';
+import type { SubjectId } from '../../../shared/types.ts';
+import { Mascot } from '../components/Mascot.tsx';
+import { TopBar } from '../components/TopBar.tsx';
+import { playClick } from '../lib/audio.ts';
+import { useAppStore } from '../store/useAppStore.ts';
+
+export function IslandPage() {
+  const { subject } = useParams<{ subject: SubjectId }>();
+  const nav = useNavigate();
+  const { profileState } = useAppStore();
+  const profile = profileState?.profile;
+
+  const subj = SUBJECTS.find((s) => s.id === subject);
+  const skills = profile && subject ? skillsFor(profile.grade, subject) : [];
+
+  const [selectedTopic, setSelectedTopic] = useState<string>(skills[0]?.id ?? '');
+  const [count, setCount] = useState<number>(profile?.settings.lockedCount ?? 10);
+  const [timed, setTimed] = useState<boolean>(
+    profile?.settings.lockedTimer !== null && profile?.settings.lockedTimer !== undefined
+      ? profile.settings.lockedTimer
+      : profile?.settings.defaultTimer ?? false,
+  );
+
+  if (!profile || !subj) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <button onClick={() => nav('/map')} className="kid-btn px-6 py-3 bg-sky-500 text-white">Haritaya Dön</button>
+      </div>
+    );
+  }
+
+  const masteryMap = new Map(profileState.mastery.map((m) => [m.skill, m]));
+  const counts = profile.settings.questionCounts ?? [5, 10, 15, 20];
+  const canKarma = skills.filter((s) => s.id !== 't1.read').length > 1;
+  const kId = karmaId(subj.id, profile.grade);
+
+  function startExam() {
+    if (!selectedTopic) return;
+    playClick();
+    nav('/exam', { state: { topicId: selectedTopic, subject: subj!.id, count, timed } });
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-sky-100 via-teal-50 to-emerald-50 flex flex-col">
+      <TopBar backTo="/map" title={subj.place} />
+
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-6 space-y-6">
+        <Mascot pose="happy" message={`${subj.place}'na hoş geldin! Konunu seç ve başla!`} size={80} />
+
+        {/* Topics */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {skills.map((sk) => {
+            const m = masteryMap.get(sk.id);
+            const lvl = m ? Math.round(m.override ?? m.level) : 1;
+            const active = selectedTopic === sk.id;
+            return (
+              <button
+                key={sk.id}
+                onClick={() => { playClick(); setSelectedTopic(sk.id); }}
+                className={`kid-card p-5 text-left transition cursor-pointer flex items-start gap-4 ${
+                  active ? 'ring-4 ring-sky-400 bg-sky-50/70' : 'hover:border-sky-200'
+                }`}
+              >
+                <div className="w-14 h-14 rounded-2xl bg-sky-100 flex items-center justify-center text-3xl shrink-0">
+                  {sk.emoji}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-lg font-black text-slate-800">{sk.name}</div>
+                  <div className="text-xs font-bold text-slate-500 mt-0.5">{sk.description}</div>
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className="text-xs font-black text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                      {'⭐'.repeat(lvl)}{'☆'.repeat(5 - lvl)} (Sv.{lvl})
+                    </span>
+                    {m && m.attempts > 0 && (
+                      <span className="text-xs font-bold text-slate-400">{m.attempts} soru</span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+
+          {canKarma && (
+            <button
+              onClick={() => { playClick(); setSelectedTopic(kId); }}
+              className={`kid-card p-5 text-left transition cursor-pointer flex items-start gap-4 ${
+                selectedTopic === kId ? 'ring-4 ring-violet-400 bg-violet-50/70' : 'hover:border-violet-200'
+              }`}
+            >
+              <div className="w-14 h-14 rounded-2xl bg-violet-100 flex items-center justify-center text-3xl shrink-0">
+                🎲
+              </div>
+              <div className="flex-1">
+                <div className="text-lg font-black text-slate-800">Karma {subj.name}</div>
+                <div className="text-xs font-bold text-slate-500 mt-0.5">Tüm konulardan karışık sorular!</div>
+              </div>
+            </button>
+          )}
+        </div>
+
+        {/* Exam Setup */}
+        <div className="kid-card p-6 space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <div className="text-sm font-black text-slate-600 mb-2">Kaç Soru Olsun?</div>
+              <div className="flex flex-wrap gap-2">
+                {counts.map((c) => {
+                  const locked = profile.settings.lockedCount !== null && profile.settings.lockedCount !== c;
+                  return (
+                    <button
+                      key={c}
+                      disabled={locked}
+                      onClick={() => { playClick(); setCount(c); }}
+                      className={`kid-btn px-5 py-3 text-lg ${
+                        count === c
+                          ? 'bg-sky-500 text-white shadow-[0_4px_0_#0369a1]'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      } ${locked ? 'opacity-40 cursor-not-allowed' : ''}`}
+                    >
+                      {c} Soru
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-sm font-black text-slate-600 mb-2">Zamanlayıcı</div>
+              <div className="flex gap-3">
+                <button
+                  disabled={profile.settings.lockedTimer !== null}
+                  onClick={() => { playClick(); setTimed(false); }}
+                  className={`kid-btn flex-1 py-3 px-4 text-base ${
+                    !timed ? 'bg-emerald-500 text-white shadow-[0_4px_0_#047857]' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  🐢 Rahat (Süresiz)
+                </button>
+                <button
+                  disabled={profile.settings.lockedTimer !== null}
+                  onClick={() => { playClick(); setTimed(true); }}
+                  className={`kid-btn flex-1 py-3 px-4 text-base ${
+                    timed ? 'bg-amber-400 text-amber-950 shadow-[0_4px_0_#d97706]' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  ⏱️ Süreli (+Bonus)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={startExam}
+            disabled={!selectedTopic}
+            className="kid-btn w-full py-4 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white text-2xl shadow-[0_6px_0_#047857]"
+          >
+            Hazır mısın? Başla! 🚀
+          </button>
+        </div>
+      </main>
+    </div>
+  );
+}

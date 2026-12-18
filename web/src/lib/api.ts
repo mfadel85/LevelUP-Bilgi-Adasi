@@ -1,0 +1,176 @@
+import type {
+  AvatarConfig,
+  BadgeDef,
+  ExamReward,
+  ExamSubmission,
+  ExamSummary,
+  FamilyGoal,
+  Level,
+  MasteryRow,
+  Prize,
+  Profile,
+  ProfileSettings,
+  Question,
+  Redemption,
+} from '../../../shared/types.ts';
+import type { StickerDef } from '../../../shared/stickers.ts';
+import type { SkillDef, SubjectDef } from '../../../shared/skills.ts';
+import type { ShopItem } from '../../../shared/shop.ts';
+
+export interface BootstrapData {
+  needsSetup?: boolean;
+  profiles: Profile[];
+  subjects: SubjectDef[];
+  skills: SkillDef[];
+  shopItems: ShopItem[];
+  badges: BadgeDef[];
+  stickers: StickerDef[];
+  prizes: Prize[];
+  familyGoal: FamilyGoal;
+}
+
+export interface ProfileState {
+  profile: Profile;
+  mastery: MasteryRow[];
+  ownedItems: string[];
+  earnedBadges: { badge_id: string; earned_at: string }[];
+  ownedStickers: { id: string; count: number }[];
+  redemptions: Redemption[];
+  history: ExamSummary[];
+  mistakeCount: number;
+}
+
+const TOKEN_KEY = 'bilgi_ormani_parent_token';
+
+export function getParentToken(): string | null {
+  return sessionStorage.getItem(TOKEN_KEY);
+}
+
+export function setParentToken(token: string | null) {
+  if (token) sessionStorage.setItem(TOKEN_KEY, token);
+  else sessionStorage.removeItem(TOKEN_KEY);
+}
+
+async function req<T>(url: string, init: RequestInit = {}, auth = false): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (auth) {
+    const token = getParentToken();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || 'Bir hata oluştu');
+  }
+  return res.json();
+}
+
+export const api = {
+  bootstrap: () => req<BootstrapData>('/api/bootstrap'),
+  profileState: (id: string) => req<ProfileState>(`/api/profiles/${id}`),
+  nextQuestion: (profileId: string, skill: string, level?: number, seenIds: string[] = []) =>
+    req<{ question: Question; level: number }>('/api/exam/next', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, skill, level, seenIds }),
+    }),
+  submitExam: (sub: ExamSubmission) =>
+    req<ExamReward>('/api/exam/submit', { method: 'POST', body: JSON.stringify(sub) }),
+  buyItem: (profileId: string, itemId: string) =>
+    req<ProfileState>('/api/shop/buy', { method: 'POST', body: JSON.stringify({ profileId, itemId }) }),
+  saveAvatar: (profileId: string, avatar: AvatarConfig) =>
+    req<{ ok: boolean }>(`/api/profiles/${profileId}/avatar`, { method: 'PUT', body: JSON.stringify({ avatar }) }),
+  requestPrize: (profileId: string, prizeId: string) =>
+    req<ProfileState>('/api/prizes/request', { method: 'POST', body: JSON.stringify({ profileId, prizeId }) }),
+  mistakes: (profileId: string) =>
+    req<{ id: string; skill: string; wrongCount: number; lastWrongAt: string; question: Question }[]>(`/api/mistakes/${profileId}`),
+  resolveMistake: (profileId: string, mistakeId: string) =>
+    req<{ ok: boolean; bonus: number }>(`/api/mistakes/${profileId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ mistakeId }),
+    }),
+
+  // Parent
+  parentLogin: (password: string) =>
+    req<{ token: string }>('/api/parent/login', { method: 'POST', body: JSON.stringify({ password }) }),
+  changePassword: (newPassword: string) =>
+    req<{ ok: boolean }>('/api/parent/password', { method: 'POST', body: JSON.stringify({ newPassword }) }, true),
+  updateProfile: (id: string, data: { name?: string; grade?: number; color?: string; settings?: ProfileSettings }) =>
+    req<Profile>(`/api/parent/profiles/${id}`, { method: 'PUT', body: JSON.stringify(data) }, true),
+  setMasteryOverride: (id: string, skill: string, override: number | null) =>
+    req<{ ok: boolean }>(`/api/parent/mastery/${id}`, { method: 'PUT', body: JSON.stringify({ skill, override }) }, true),
+  listQuestions: (skill?: string) =>
+    req<Question[]>(`/api/parent/questions${skill ? `?skill=${encodeURIComponent(skill)}` : ''}`, {}, true),
+  saveQuestion: (q: Question) =>
+    req<{ id: string }>('/api/parent/questions', { method: 'POST', body: JSON.stringify(q) }, true),
+  deleteQuestion: (id: string) =>
+    req<{ ok: boolean }>(`/api/parent/questions/${id}`, { method: 'DELETE' }, true),
+  uploadImage: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<{ path: string }>('/api/parent/upload', { method: 'POST', body: fd }, true);
+  },
+  importFile: (file: File, dryRun = false) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<{ validCount: number; errorCount: number; errors: { index: number; error: string }[]; saved: boolean }>(
+      `/api/parent/import?dryRun=${dryRun}`,
+      { method: 'POST', body: fd },
+      true,
+    );
+  },
+  exportQuestions: () => req<{ version: number; questions: Question[] }>('/api/parent/export', {}, true),
+  listPrizes: () => req<Prize[]>('/api/parent/prizes', {}, true),
+  savePrize: (p: Partial<Prize> & { title: string; cost: number }) =>
+    req<{ id: string }>('/api/parent/prizes', { method: 'POST', body: JSON.stringify(p) }, true),
+  listRedemptions: () => req<(Redemption & { profileName: string })[]>('/api/parent/redemptions', {}, true),
+  decideRedemption: (id: string, decision: 'approved' | 'rejected') =>
+    req<{ ok: boolean }>(`/api/parent/redemptions/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision }) }, true),
+  tradeSticker: (profileId: string, stickerId: string) =>
+    req<ProfileState>('/api/stickers/trade', { method: 'POST', body: JSON.stringify({ profileId, stickerId }) }),
+  saveFamilyGoal: (fg: Partial<FamilyGoal>) =>
+    req<FamilyGoal>('/api/parent/family-goal', { method: 'PUT', body: JSON.stringify(fg) }, true),
+  aiStatus: () => req<{ hasKey: boolean }>('/api/parent/ai/status', {}, true),
+  saveAiKey: (apiKey: string) =>
+    req<{ ok: boolean }>('/api/parent/ai/key', { method: 'POST', body: JSON.stringify({ apiKey }) }, true),
+  aiQueue: () => req<Question[]>('/api/parent/ai/queue', {}, true),
+  aiGenerate: (skill: string, difficulty: Level, count: number, generateImages: boolean) =>
+    req<{ generated: number }>('/api/parent/ai/generate', { method: 'POST', body: JSON.stringify({ skill, difficulty, count, generateImages }) }, true),
+  aiApprove: (id: string) =>
+    req<{ ok: boolean }>(`/api/parent/ai/queue/${id}/approve`, { method: 'POST' }, true),
+  aiReject: (id: string) =>
+    req<{ ok: boolean }>(`/api/parent/ai/queue/${id}`, { method: 'DELETE' }, true),
+  setupApp: (password: string, children: { name: string; grade: number; color?: string }[]) =>
+    req<{ token: string }>('/api/setup', { method: 'POST', body: JSON.stringify({ password, children }) }),
+  createProfile: (name: string, grade: number, color = '#ff7eb6') =>
+    req<Profile>('/api/parent/profiles', { method: 'POST', body: JSON.stringify({ name, grade, color }) }, true),
+  deleteProfile: (id: string) =>
+    req<{ ok: boolean }>(`/api/parent/profiles/${id}`, { method: 'DELETE' }, true),
+  downloadBackup: async () => {
+    const token = getParentToken();
+    const res = await fetch('/api/parent/backup', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error('Yedek indirilemedi.');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bilgi-ormani-yedek-${new Date().toISOString().slice(0, 10)}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+  restoreBackup: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return req<{ ok: boolean }>('/api/parent/restore', { method: 'POST', body: fd }, true);
+  },
+};
+
+export function mediaUrl(relOrUrl?: string): string | undefined {
+  if (!relOrUrl) return undefined;
+  if (relOrUrl.startsWith('http://') || relOrUrl.startsWith('https://') || relOrUrl.startsWith('/')) return relOrUrl;
+  return `/media/${relOrUrl}`;
+}

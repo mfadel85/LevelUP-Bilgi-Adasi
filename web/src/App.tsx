@@ -1,0 +1,43 @@
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AlbumPage } from './pages/AlbumPage.tsx';
+import { AvatarShopPage } from './pages/AvatarShopPage.tsx';
+import { BadgesPage } from './pages/BadgesPage.tsx';
+import { ExamPage } from './pages/ExamPage.tsx';
+import { HistoryPage } from './pages/HistoryPage.tsx';
+import { IslandPage } from './pages/IslandPage.tsx';
+import { MistakesPage } from './pages/MistakesPage.tsx';
+import { ParentPage } from './pages/ParentPage.tsx';
+import { PrizesPage } from './pages/PrizesPage.tsx';
+import { ResultsPage } from './pages/ResultsPage.tsx';
+import { WhoIsPlaying } from './pages/WhoIsPlaying.tsx';
+import { WorldMap } from './pages/WorldMap.tsx';
+import { useAppStore } from './store/useAppStore.ts';
+
+export function App() {
+  const init = useAppStore((s) => s.init);
+
+  useEffect(() => {
+    init();
+  }, [init]);
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<WhoIsPlaying />} />
+        <Route path="/map" element={<WorldMap />} />
+        <Route path="/island/:subject" element={<IslandPage />} />
+        <Route path="/exam" element={<ExamPage />} />
+        <Route path="/results" element={<ResultsPage />} />
+        <Route path="/avatar" element={<AvatarShopPage />} />
+        <Route path="/album" element={<AlbumPage />} />
+        <Route path="/badges" element={<BadgesPage />} />
+        <Route path="/prizes" element={<PrizesPage />} />
+        <Route path="/history" element={<HistoryPage />} />
+        <Route path="/mistakes" element={<MistakesPage />} />
+        <Route path="/parent" element={<ParentPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}

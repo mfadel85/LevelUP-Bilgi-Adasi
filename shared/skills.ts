@@ -1,0 +1,129 @@
+import type { SubjectId } from './types.ts';
+
+export interface SkillDef {
+  id: string;
+  subject: SubjectId;
+  grade: number;
+  name: string;
+  short: string;
+  emoji: string;
+  /** 'generator' = questions created by code, 'bank' = questions from the database */
+  source: 'generator' | 'bank';
+  description: string;
+  /** names for difficulty levels 1..5 shown to parents */
+  levels: string[];
+}
+
+export interface SubjectDef {
+  id: SubjectId;
+  name: string;
+  place: string;
+  emoji: string;
+  color: string;
+  /** image under /media/seed/map */
+  image: string;
+}
+
+export const SUBJECTS: SubjectDef[] = [
+  { id: 'math', name: 'Matematik', place: 'Matematik Adası', emoji: '🔢', color: '#7cc6fe', image: 'seed/map/math.jpg' },
+  { id: 'turkce', name: 'Türkçe', place: 'Türkçe Ormanı', emoji: '📖', color: '#9be3a8', image: 'seed/map/turkce.jpg' },
+  { id: 'bilsem', name: 'BİLSEM', place: 'BİLSEM Kalesi', emoji: '🧩', color: '#d7b8ff', image: 'seed/map/bilsem.jpg' },
+];
+
+export const SKILLS: SkillDef[] = [
+  {
+    id: 'm1.add', subject: 'math', grade: 1, name: 'Toplama (1-20)', short: 'Toplama', emoji: '➕', source: 'generator',
+    description: '20\'ye kadar toplama işlemleri',
+    levels: ['10\'a kadar, resimli', '10\'a kadar', '20\'ye kadar, onluk geçmeden', '20\'ye kadar, onluk geçerek', 'Eksik sayı ve problemler'],
+  },
+  {
+    id: 'm1.sub', subject: 'math', grade: 1, name: 'Çıkarma (1-20)', short: 'Çıkarma', emoji: '➖', source: 'generator',
+    description: '20\'ye kadar çıkarma işlemleri',
+    levels: ['10\'a kadar, resimli', '10\'a kadar', '20\'ye kadar, onluk bozmadan', '20\'ye kadar, onluk bozarak', 'Eksik sayı ve problemler'],
+  },
+  {
+    id: 't1.object', subject: 'turkce', grade: 1, name: 'Resimdeki Nesneyi Yaz', short: 'Nesneyi Yaz', emoji: '✏️', source: 'bank',
+    description: 'Resimdeki nesnenin adını yaz',
+    levels: ['Kısa kelimeler', '4 harfli kelimeler', '5 harfli kelimeler', 'Uzun kelimeler', 'Çok uzun / özel harfler'],
+  },
+  {
+    id: 't1.read', subject: 'turkce', grade: 1, name: 'Cümle Okuma', short: 'Okuma', emoji: '📖', source: 'bank',
+    description: 'Cümleyi sesli oku, ebeveynin onaylasın',
+    levels: ['2-3 kelime', '3-4 kelime', '5-6 kelime', 'İki cümle', 'Kısa metin'],
+  },
+  {
+    id: 'm4.mul', subject: 'math', grade: 4, name: 'Çarpma', short: 'Çarpma', emoji: '✖️', source: 'generator',
+    description: 'Çarpım tablosundan çok basamaklı çarpmaya',
+    levels: ['Çarpım tablosu 1-5', 'Çarpım tablosu 6-10', '2 basamak × 1 basamak', '3 basamak × 1 basamak, 2×2 basamak', '3 basamak × 2 basamak, problemler'],
+  },
+  {
+    id: 'm4.div', subject: 'math', grade: 4, name: 'Bölme', short: 'Bölme', emoji: '➗', source: 'generator',
+    description: 'Kalansız ve kalanlı bölme',
+    levels: ['Tablo 1-5, kalansız', 'Tablo 6-10, kalansız', '2 basamaklı ÷ 1 basamaklı', 'Kalanlı bölme', '3 basamaklı ÷ 1 basamaklı, problemler'],
+  },
+  {
+    id: 'm4.frac', subject: 'math', grade: 4, name: 'Kesirler', short: 'Kesirler', emoji: '🍕', source: 'generator',
+    description: 'Şekille kesir okuma, karşılaştırma ve problemler',
+    levels: ['Şekildeki kesri bul', 'Paydası eşit karşılaştırma', 'Birim kesir ve bütünü bulma', 'Çokluğun kesrini bulma', 'Kesir problemleri'],
+  },
+  {
+    id: 'm4.geo', subject: 'math', grade: 4, name: 'Geometri', short: 'Geometri', emoji: '📐', source: 'generator',
+    description: 'Şekiller, açılar, çevre ve alan',
+    levels: ['Temel şekiller ve kenarlar', 'Açı çeşitleri (dar/dik/geniş)', 'Kare ve dikdörtgen çevresi', 'Kare ve dikdörtgen alanı', 'Çevre ve alan problemleri'],
+  },
+  {
+    id: 'b1.pattern', subject: 'bilsem', grade: 1, name: 'Örüntü & Şifre', short: 'Örüntü', emoji: '🧩', source: 'generator',
+    description: 'Sayı dizileri, 3×3 matrisler ve kelime şifreleri',
+    levels: ['Kolay diziler ve şifre', 'Matris ve artan diziler', 'Orta şifre ve matris', 'İki kurallı diziler', 'Zor matris ve şifre'],
+  },
+  {
+    id: 'b1.visual', subject: 'bilsem', grade: 1, name: 'Görsel Zeka', short: 'Görsel', emoji: '🪞', source: 'generator',
+    description: 'Kare birleştirme, negatif, ayna ve döndürme',
+    levels: ['2×2 ayna ve negatif', '3×3 negatif ve birleştirme', '90° ve 180° döndürme', '3×3 ayna ve döndürme', 'Karmaşık 3×3 birleştirme'],
+  },
+  {
+    id: 'b1.logic', subject: 'bilsem', grade: 1, name: 'Dikkat & Sayma', short: 'Dikkat', emoji: '🧊', source: 'generator',
+    description: 'Birim küpler, şekil sayma ve kelime avı',
+    levels: ['Kolay küpler ve şekiller', 'Kelime avı ve küp sayma', 'Orta küpler ve üçgenler', 'Çok katlı küpler', 'Zor dikkat ve sayma'],
+  },
+];
+
+export const KARMA_PREFIX = 'karma:';
+
+export function karmaId(subject: SubjectId, grade: number): string {
+  return `${KARMA_PREFIX}${subject}:${grade}`;
+}
+
+export function getSkill(id: string): SkillDef | undefined {
+  return SKILLS.find((s) => s.id === id);
+}
+
+export function skillsFor(grade: number, subject?: SubjectId): SkillDef[] {
+  if (subject === 'bilsem') return SKILLS.filter((s) => s.subject === 'bilsem');
+  return SKILLS.filter((s) => (s.grade === grade || s.subject === 'bilsem') && (!subject || s.subject === subject));
+}
+
+/** Skills that a topic id expands to (a skill id or a karma id). */
+export function topicSkills(topicId: string): SkillDef[] {
+  if (topicId.startsWith(KARMA_PREFIX)) {
+    const [, subject, grade] = topicId.split(':');
+    // read_aloud needs a parent; leave it out of mixed exams
+    return skillsFor(Number(grade), subject as SubjectId).filter((s) => s.id !== 't1.read');
+  }
+  const s = getSkill(topicId);
+  return s ? [s] : [];
+}
+
+export function topicName(topicId: string): string {
+  if (topicId.startsWith(KARMA_PREFIX)) {
+    const [, subject] = topicId.split(':');
+    const subj = SUBJECTS.find((s) => s.id === subject);
+    return `Karma ${subj?.name ?? ''}`.trim();
+  }
+  return getSkill(topicId)?.name ?? topicId;
+}
+
+export function subjectsForGrade(grade: number): SubjectDef[] {
+  const ids = new Set(SKILLS.filter((s) => s.grade === grade || s.subject === 'bilsem').map((s) => s.subject));
+  return SUBJECTS.filter((s) => ids.has(s.id));
+}

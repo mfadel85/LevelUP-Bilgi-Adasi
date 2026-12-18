@@ -1,0 +1,184 @@
+import { motion } from 'motion/react';
+import { useNavigate } from 'react-router-dom';
+import { karmaId, subjectsForGrade } from '../../../shared/skills.ts';
+import { Mascot } from '../components/Mascot.tsx';
+import { TopBar } from '../components/TopBar.tsx';
+import { playClick } from '../lib/audio.ts';
+import { t } from '../lib/i18n.ts';
+import { useAppStore } from '../store/useAppStore.ts';
+
+export function WorldMap() {
+  const nav = useNavigate();
+  const { bootstrap, profileState, lang } = useAppStore();
+  const profile = profileState?.profile;
+
+  if (!profile || !bootstrap) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <button onClick={() => nav('/')} className="kid-btn px-6 py-3 bg-sky-500 text-white">Girişe Dön</button>
+      </div>
+    );
+  }
+
+  const activeSubjects = subjectsForGrade(profile.grade);
+  const allSubjects = bootstrap.subjects;
+  const mistakeCount = profileState.mistakeCount;
+  const today = new Date().toISOString().slice(0, 10);
+  const dailyDone = profile.dailyCompletedDate === today;
+  const fg = bootstrap.familyGoal;
+  const fgPct = fg ? Math.min(100, Math.round((fg.current / fg.target) * 100)) : 0;
+
+  function startDaily() {
+    playClick();
+    nav('/exam', {
+      state: { topicId: karmaId('math', profile!.grade), subject: 'math', count: 5, timed: false, isDaily: true },
+    });
+  }
+
+  return (
+    <div
+      className="min-h-screen flex flex-col bg-cover bg-center"
+      style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(240,249,255,0.65) 100%), url(/media/seed/map/bg.jpg)` }}
+    >
+      <TopBar />
+
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 flex flex-col gap-6">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <Mascot
+            pose="happy"
+            message={`Merhaba ${profile.name}! Bugün hangi adaya gidiyoruz?`}
+            size={84}
+          />
+          {mistakeCount > 0 && (
+            <button
+              onClick={() => { playClick(); nav('/mistakes'); }}
+              className="kid-btn px-4 py-3 bg-rose-500 hover:bg-rose-600 text-white shadow-[0_5px_0_#be123c] flex items-center gap-2"
+            >
+              <span>🎯</span>
+              <span>Hata Avı ({mistakeCount})</span>
+            </button>
+          )}
+        </div>
+
+        {/* Daily Challenge & Family Goal */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <button
+            disabled={dailyDone}
+            onClick={startDaily}
+            className={`kid-card p-4 flex items-center justify-between gap-4 text-left transition ${
+              dailyDone
+                ? 'bg-emerald-50/90 border-emerald-200 cursor-default'
+                : 'bg-gradient-to-r from-amber-100 to-orange-100 border-amber-300 hover:scale-[1.01] cursor-pointer'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-4xl">{dailyDone ? '✅' : '🌟'}</span>
+              <div>
+                <div className="font-black text-slate-800">{t(lang, 'dailyTitle')}</div>
+                <div className="text-xs font-bold text-slate-600">
+                  {dailyDone ? t(lang, 'dailyDone') : t(lang, 'dailyDesc')}
+                </div>
+              </div>
+            </div>
+            {!dailyDone && <span className="kid-btn px-3.5 py-2 bg-amber-400 text-amber-950 text-xs">Başla!</span>}
+          </button>
+
+          {fg && (
+            <div className="kid-card p-4 space-y-2">
+              <div className="flex items-center justify-between text-sm font-black text-slate-800">
+                <span>{fg.emoji} {t(lang, 'familyGoal')}: {fg.title}</span>
+                <span className="text-sky-700">{fg.current} / {fg.target} 🪙</span>
+              </div>
+              <div className="h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-400 to-sky-500 rounded-full transition-all"
+                  style={{ width: `${fgPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Islands Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 my-2">
+          {allSubjects.map((subj, idx) => {
+            const enabled = activeSubjects.some((s) => s.id === subj.id);
+            const isBilsem = subj.id === 'bilsem';
+            return (
+              <motion.button
+                key={subj.id}
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.08 }}
+                whileHover={enabled ? { y: -6, scale: 1.02 } : undefined}
+                whileTap={enabled ? { scale: 0.98 } : undefined}
+                disabled={!enabled}
+                onClick={() => { playClick(); nav(`/island/${subj.id}`); }}
+                className={`kid-card p-4 flex flex-col items-center text-center gap-3 relative overflow-hidden ${
+                  enabled ? 'cursor-pointer hover:border-sky-300' : 'opacity-70 cursor-not-allowed grayscale-[30%]'
+                }`}
+              >
+                <div className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-sky-50 border-2 border-white shadow-inner">
+                  <img src={`/media/${subj.image}`} alt={subj.place} className="w-full h-full object-cover" />
+                </div>
+                <div>
+                  <div className="text-xl font-black text-slate-800">{subj.place}</div>
+                  <div className="text-sm font-bold text-slate-500">{subj.name}</div>
+                </div>
+                {isBilsem && (
+                  <span className="px-3 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-black">
+                    🧩 Zeka Oyunları!
+                  </span>
+                )}
+                {!isBilsem && !enabled && (
+                  <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-black">
+                    {profile.grade}. sınıf için kapalı
+                  </span>
+                )}
+              </motion.button>
+            );
+          })}
+        </div>
+
+        {/* Bottom Dock */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-auto pt-2">
+          <button
+            onClick={() => { playClick(); nav('/avatar'); }}
+            className="kid-btn p-4 bg-pink-500 hover:bg-pink-600 text-white shadow-[0_5px_0_#be185d] flex flex-col items-center gap-1"
+          >
+            <span className="text-2xl">🛍️</span>
+            <span className="text-sm font-black">{t(lang, 'shop')}</span>
+          </button>
+          <button
+            onClick={() => { playClick(); nav('/album'); }}
+            className="kid-btn p-4 bg-violet-500 hover:bg-violet-600 text-white shadow-[0_5px_0_#5b21b6] flex flex-col items-center gap-1"
+          >
+            <span className="text-2xl">📒</span>
+            <span className="text-sm font-black">{t(lang, 'album')} ({profileState.ownedStickers.length})</span>
+          </button>
+          <button
+            onClick={() => { playClick(); nav('/badges'); }}
+            className="kid-btn p-4 bg-amber-400 hover:bg-amber-500 text-amber-950 shadow-[0_5px_0_#d97706] flex flex-col items-center gap-1"
+          >
+            <span className="text-2xl">🏅</span>
+            <span className="text-sm font-black">{t(lang, 'badges')} ({profileState.earnedBadges.length})</span>
+          </button>
+          <button
+            onClick={() => { playClick(); nav('/prizes'); }}
+            className="kid-btn p-4 bg-emerald-500 hover:bg-emerald-600 text-white shadow-[0_5px_0_#047857] flex flex-col items-center gap-1"
+          >
+            <span className="text-2xl">🎁</span>
+            <span className="text-sm font-black">{t(lang, 'prizes')}</span>
+          </button>
+          <button
+            onClick={() => { playClick(); nav('/history'); }}
+            className="kid-btn p-4 bg-sky-500 hover:bg-sky-600 text-white shadow-[0_5px_0_#0369a1] flex flex-col items-center gap-1 col-span-2 sm:col-span-1"
+          >
+            <span className="text-2xl">📊</span>
+            <span className="text-sm font-black">{t(lang, 'history')}</span>
+          </button>
+        </div>
+      </main>
+    </div>
+  );
+}

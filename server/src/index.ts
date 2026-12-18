@@ -1,0 +1,854 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import Fastify from 'fastify';
+import { unzipSync, zipSync } from 'fflate';
+import { BADGES, evaluateBadges } from '../../shared/badges.ts';
+import { levelForXp, scoreExam, startLevel, updateMastery } from '../../shared/engine.ts';
+import { generate, hasGenerator } from '../../shared/generators/index.ts';
+import { DEFAULT_AVATAR_TALYA, SHOP_ITEMS, starterItemIds } from '../../shared/shop.ts';
+import { SKILLS, SUBJECTS } from '../../shared/skills.ts';
+import { drawStickerPack, STICKERS } from '../../shared/stickers.ts';
+import type {
+  AvatarConfig,
+  ExamReward,
+  ExamSubmission,
+  FamilyGoal,
+  Level,
+  MasteryRow,
+  Prize,
+  Profile,
+  ProfileSettings,
+  Question,
+  Redemption,
+} from '../../shared/types.ts';
+import { hashPassword, requireParent, signParentToken, verifyParentToken, verifyPassword } from './auth.ts';
+import { DB_PATH, getSetting, MEDIA_DIR, openDb, setSetting } from './db.ts';
+import { generateCartoonImageWithGemini, generateQuestionsWithGemini } from './gemini.ts';
+import { DEFAULT_SETTINGS, SEED_MEDIA_DIR, seedIfNeeded } from './seed.ts';
+
+let db = openDb();
+seedIfNeeded(db);
+
+let tokenSecret = getSetting(db, 'tokenSecret')!;
+const parentOnly = requireParent(tokenSecret);
+
+const app = Fastify({ logger: false, bodyLimit: 20 * 1024 * 1024 });
+await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024 } });
+
+// Serve media files: /media/seed/* from server/seed/media, /media/* from data/media
+fs.mkdirSync(SEED_MEDIA_DIR, { recursive: true });
+await app.register(fastifyStatic, {
+  root: SEED_MEDIA_DIR,
+  prefix: '/media/seed/',
+  decorateReply: false,
+});
+await app.register(fastifyStatic, {
+  root: MEDIA_DIR,
+  prefix: '/media/',
+  decorateReply: false,
+});
+
+// Helper mappers
+function rowToProfile(r: any): Profile {
+  return {
+    id: r.id,
+    name: r.name,
+    grade: r.grade,
+    color: r.color,
+    avatar: JSON.parse(r.avatar_json),
+    puan: r.puan,
+    xp: r.xp,
+    settings: JSON.parse(r.settings_json),
+    streak: r.streak_days ?? 0,
+    lastActiveDate: r.last_active_date ?? null,
+    dailyCompletedDate: r.daily_completed_date ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+function getFamilyGoal(): FamilyGoal {
+  const raw = getSetting(db, 'familyGoal');
+  return raw ? JSON.parse(raw) : { title: 'Ailece Park & Dondurma', emoji: '🎡', target: 3000, current: 0 };
+}
+
+function rowToQuestion(r: any): Question {
+  return {
+    id: r.id,
+    skill: r.skill,
+    grade: r.grade,
+    difficulty: r.difficulty as Level,
+    type: r.type,
+    prompt: r.prompt,
+    display: r.display ?? undefined,
+    image: r.image ?? undefined,
+    emoji: r.emoji ?? undefined,
+    visual: r.visual_json ? JSON.parse(r.visual_json) : undefined,
+    choices: r.choices_json ? JSON.parse(r.choices_json) : undefined,
+    answer: r.answer_json ? JSON.parse(r.answer_json) : undefined,
+    explanation: r.explanation ?? undefined,
+    syllables: r.syllables ?? undefined,
+    tags: r.tags_json ? JSON.parse(r.tags_json) : undefined,
+    source: r.source,
+  };
+}
+
+function getProfileState(profileId: string) {
+  const row = db.prepare('SELECT * FROM profiles WHERE id = ?').get(profileId);
+  if (!row) return null;
+  const profile = rowToProfile(row);
+  const masteryRows = db.prepare('SELECT skill, level, override, attempts, correct FROM mastery WHERE profile_id = ?').all(profileId) as unknown as MasteryRow[];
+  const ownedItems = (db.prepare('SELECT item_id FROM owned_items WHERE profile_id = ?').all(profileId) as { item_id: string }[]).map((x) => x.item_id);
+  const earnedBadges = (db.prepare('SELECT badge_id, earned_at FROM earned_badges WHERE profile_id = ?').all(profileId) as { badge_id: string; earned_at: string }[]);
+  const redemptions = db.prepare('SELECT * FROM redemptions WHERE profile_id = ? ORDER BY created_at DESC LIMIT 20').all(profileId) as unknown as Redemption[];
+  const history = db.prepare('SELECT id, profile_id AS profileId, topic_id AS topicId, subject, started_at AS startedAt, finished_at AS finishedAt, question_count AS questionCount, timed, time_limit_sec AS timeLimitSec, time_used_sec AS timeUsedSec, correct, almost, wrong, stars, puan_earned AS puanEarned FROM exams WHERE profile_id = ? ORDER BY finished_at DESC LIMIT 30').all(profileId);
+  const mistakeCount = (db.prepare('SELECT COUNT(*) AS c FROM mistakes WHERE profile_id = ? AND resolved_at IS NULL').get(profileId) as { c: number }).c;
+  const ownedStickers = db.prepare('SELECT sticker_id AS id, count FROM owned_stickers WHERE profile_id = ?').all(profileId) as { id: string; count: number }[];
+  return { profile, mastery: masteryRows, ownedItems, earnedBadges, ownedStickers, redemptions, history, mistakeCount };
+}
+
+// =====================================================================
+// Kid / Public API
+// =====================================================================
+
+app.get('/api/health', async () => ({ ok: true }));
+
+app.get('/api/bootstrap', async () => {
+  const profiles = (db.prepare('SELECT * FROM profiles ORDER BY created_at ASC').all() as any[]).map(rowToProfile);
+  const prizes = (db.prepare('SELECT * FROM prizes WHERE active = 1 ORDER BY cost ASC').all() as any[]).map((p) => ({
+    ...p,
+    active: Boolean(p.active),
+  })) as Prize[];
+  const needsSetup = !getSetting(db, 'parentPasswordHash');
+  return { needsSetup, profiles, subjects: SUBJECTS, skills: SKILLS, shopItems: SHOP_ITEMS, badges: BADGES, stickers: STICKERS, prizes, familyGoal: getFamilyGoal() };
+});
+
+function createChildProfile(name: string, grade: number, color = '#ff7eb6') {
+  const id = `kid-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+  const now = new Date().toISOString();
+  const settings = { ...DEFAULT_SETTINGS, autoRead: grade <= 2 };
+  db.prepare(`
+    INSERT INTO profiles (id, name, grade, color, avatar_json, puan, xp, settings_json, created_at)
+    VALUES (?, ?, ?, ?, ?, 50, 0, ?, ?)
+  `).run(id, name.trim(), grade, color, JSON.stringify(DEFAULT_AVATAR_TALYA), JSON.stringify(settings), now);
+
+  const insertOwned = db.prepare('INSERT OR IGNORE INTO owned_items (profile_id, item_id, acquired_at) VALUES (?, ?, ?)');
+  for (const itemId of starterItemIds()) insertOwned.run(id, itemId, now);
+  return rowToProfile(db.prepare('SELECT * FROM profiles WHERE id = ?').get(id));
+}
+
+app.post<{ Body: { password: string; children?: { name: string; grade: number; color?: string }[] } }>('/api/setup', async (req, reply) => {
+  if (getSetting(db, 'parentPasswordHash')) {
+    return reply.code(400).send({ error: 'Kurulum zaten yapılmış.' });
+  }
+  if (!req.body.password || req.body.password.length < 4) {
+    return reply.code(400).send({ error: 'Ebeveyn şifresi en az 4 karakter olmalı.' });
+  }
+  setSetting(db, 'parentPasswordHash', hashPassword(req.body.password));
+  for (const c of req.body.children ?? []) {
+    if (c.name?.trim()) createChildProfile(c.name, Number(c.grade) || 1, c.color || '#ff7eb6');
+  }
+  return { token: signParentToken(tokenSecret) };
+});
+
+app.get<{ Params: { id: string } }>('/api/profiles/:id', async (req, reply) => {
+  const state = getProfileState(req.params.id);
+  if (!state) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  return state;
+});
+
+app.post<{ Body: { profileId: string; skill: string; level?: number; seenIds?: string[] } }>('/api/exam/next', async (req, reply) => {
+  const { profileId, skill, seenIds = [] } = req.body;
+  const mRow = db.prepare('SELECT level, override FROM mastery WHERE profile_id = ? AND skill = ?').get(profileId, skill) as { level: number; override: number | null } | undefined;
+  const lvl = (req.body.level ? Math.max(1, Math.min(5, Math.round(req.body.level))) : startLevel(mRow?.level, mRow?.override)) as Level;
+
+  if (hasGenerator(skill)) {
+    const q = generate(skill, lvl, new Set(seenIds));
+    return { question: q, level: lvl };
+  }
+
+  // Bank question: prefer exact difficulty and not in seenIds; fallback to nearest difficulty
+  const rows = db.prepare('SELECT * FROM questions WHERE skill = ?').all(skill) as any[];
+  if (rows.length === 0) return reply.code(404).send({ error: 'Bu konu için soru bulunamadı.' });
+  const seen = new Set(seenIds);
+  const unseen = rows.filter((r) => !seen.has(r.id));
+  const pool = unseen.length > 0 ? unseen : rows;
+  pool.sort((a, b) => Math.abs(a.difficulty - lvl) - Math.abs(b.difficulty - lvl));
+  const bestDist = Math.abs(pool[0].difficulty - lvl);
+  const candidates = pool.filter((r) => Math.abs(r.difficulty - lvl) === bestDist);
+  const picked = candidates[Math.floor(Math.random() * candidates.length)];
+  return { question: rowToQuestion(picked), level: lvl };
+});
+
+app.post<{ Body: ExamSubmission }>('/api/exam/submit', async (req, reply) => {
+  const sub = req.body;
+  const pRow = db.prepare('SELECT * FROM profiles WHERE id = ?').get(sub.profileId) as any;
+  if (!pRow) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+
+  const score = scoreExam(sub.answers, sub.questionCount, sub.timed, sub.timeLimitSec, sub.timeUsedSec);
+  const xpBefore = pRow.xp as number;
+  const levelBefore = levelForXp(xpBefore);
+
+  // Update mastery per skill touched
+  const bySkill = new Map<string, { total: number; ok: number }>();
+  let maxCombo = 0;
+  for (const a of sub.answers) {
+    maxCombo = Math.max(maxCombo, a.combo);
+    const cur = bySkill.get(a.skill) ?? { total: 0, ok: 0 };
+    cur.total++;
+    if (a.result === 'correct') cur.ok += 1;
+    else if (a.result === 'almost') cur.ok += 0.5;
+    bySkill.set(a.skill, cur);
+
+    if (a.result === 'wrong') {
+      const mId = `${sub.profileId}:${a.question.id}`;
+      const existing = db.prepare('SELECT id, wrong_count FROM mistakes WHERE id = ?').get(mId) as { id: string; wrong_count: number } | undefined;
+      if (existing) {
+        db.prepare('UPDATE mistakes SET wrong_count = wrong_count + 1, last_wrong_at = ?, resolved_at = NULL, question_json = ? WHERE id = ?').run(sub.finishedAt, JSON.stringify(a.question), mId);
+      } else {
+        db.prepare('INSERT INTO mistakes (id, profile_id, skill, question_json, wrong_count, last_wrong_at) VALUES (?, ?, ?, ?, 1, ?)').run(mId, sub.profileId, a.skill, JSON.stringify(a.question), sub.finishedAt);
+      }
+    }
+  }
+
+  const masteryChanges: { skill: string; before: number; after: number }[] = [];
+  const masteredSkills: string[] = [];
+  for (const [skill, stat] of bySkill) {
+    const prev = db.prepare('SELECT level, attempts, correct FROM mastery WHERE profile_id = ? AND skill = ?').get(sub.profileId, skill) as { level: number; attempts: number; correct: number } | undefined;
+    const before = prev?.level ?? 1;
+    const endLvl = sub.endLevels[skill] ?? before;
+    const after = updateMastery(before, endLvl, stat.total ? stat.ok / stat.total : 0);
+    masteryChanges.push({ skill, before, after });
+    if (endLvl >= 5 || after >= 4.5) masteredSkills.push(skill);
+    db.prepare(`
+      INSERT INTO mastery (profile_id, skill, level, attempts, correct)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(profile_id, skill) DO UPDATE SET
+        level = excluded.level,
+        attempts = mastery.attempts + excluded.attempts,
+        correct = mastery.correct + excluded.correct
+    `).run(sub.profileId, skill, after, stat.total, Math.round(stat.ok));
+  }
+
+  const examId = `ex-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  db.prepare(`
+    INSERT INTO exams (id, profile_id, topic_id, subject, started_at, finished_at, question_count, timed, time_limit_sec, time_used_sec, correct, almost, wrong, stars, puan_earned, answers_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    examId,
+    sub.profileId,
+    sub.topicId,
+    sub.subject,
+    sub.startedAt,
+    sub.finishedAt,
+    sub.questionCount,
+    sub.timed ? 1 : 0,
+    sub.timeLimitSec,
+    sub.timeUsedSec,
+    score.correct,
+    score.almost,
+    score.wrong,
+    score.stars,
+    score.puan,
+    JSON.stringify(sub.answers),
+  );
+
+  // Badge evaluation
+  const examsFinished = (db.prepare('SELECT COUNT(*) AS c FROM exams WHERE profile_id = ?').get(sub.profileId) as { c: number }).c;
+  const perfectExams = (db.prepare('SELECT COUNT(*) AS c FROM exams WHERE profile_id = ? AND correct = question_count AND question_count > 0').get(sub.profileId) as { c: number }).c;
+  const itemsBought = (db.prepare('SELECT COUNT(*) AS c FROM owned_items WHERE profile_id = ?').get(sub.profileId) as { c: number }).c - starterItemIds().length;
+  const ownedBadges = new Set((db.prepare('SELECT badge_id FROM earned_badges WHERE profile_id = ?').all(sub.profileId) as { badge_id: string }[]).map((b) => b.badge_id));
+
+  const tentativeXp = xpBefore + score.puan;
+  const speedThisExam = Boolean(sub.timed && sub.timeLimitSec && sub.timeUsedSec <= sub.timeLimitSec / 2 && score.accuracy >= 0.8);
+  const newBadges = evaluateBadges(
+    {
+      examsFinished,
+      perfectExams,
+      maxComboThisExam: maxCombo,
+      speedThisExam,
+      level: levelForXp(tentativeXp),
+      xp: tentativeXp,
+      itemsBought: Math.max(0, itemsBought),
+      masteredSkills,
+    },
+    ownedBadges,
+  );
+
+  let badgeBonus = 0;
+  const insertBadge = db.prepare('INSERT OR IGNORE INTO earned_badges (profile_id, badge_id, earned_at) VALUES (?, ?, ?)');
+  for (const b of newBadges) {
+    badgeBonus += b.bonus;
+    insertBadge.run(sub.profileId, b.id, sub.finishedAt);
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const isDailyValid = Boolean(sub.isDaily && pRow.daily_completed_date !== today);
+
+  const breakdown = [...score.lines];
+  let basePuan = score.puan;
+  if (isDailyValid) {
+    breakdown.push({ label: 'Günün Görevi (2x Puan) 🌟', puan: score.puan });
+    basePuan *= 2;
+  }
+  if (badgeBonus > 0) breakdown.push({ label: `Yeni rozet bonusu (${newBadges.length}) 🏅`, puan: badgeBonus });
+
+  const totalPuan = basePuan + badgeBonus;
+
+  // Streak update
+  let nextStreak = pRow.streak_days ?? 0;
+  if (pRow.last_active_date === today) {
+    nextStreak = Math.max(1, nextStreak);
+  } else if (pRow.last_active_date === yesterday) {
+    nextStreak = nextStreak + 1;
+  } else {
+    nextStreak = 1;
+  }
+  const dailyDate = isDailyValid ? today : (pRow.daily_completed_date ?? null);
+
+  // Sticker pack
+  const pack = drawStickerPack(isDailyValid ? 3 : 2);
+  const stickerMap = new Map<string, number>();
+  const upsertSticker = db.prepare(`
+    INSERT INTO owned_stickers (profile_id, sticker_id, count, acquired_at)
+    VALUES (?, ?, 1, ?)
+    ON CONFLICT(profile_id, sticker_id) DO UPDATE SET count = owned_stickers.count + 1
+  `);
+  for (const st of pack) {
+    upsertSticker.run(sub.profileId, st.id, sub.finishedAt);
+    stickerMap.set(st.id, (stickerMap.get(st.id) ?? 0) + 1);
+  }
+  const newStickers = [...stickerMap.entries()].map(([id, count]) => ({ id, count }));
+
+  // Update Family Goal
+  const fg = getFamilyGoal();
+  fg.current += totalPuan;
+  setSetting(db, 'familyGoal', JSON.stringify(fg));
+
+  const xpAfter = xpBefore + totalPuan;
+  const puanBalance = (pRow.puan as number) + totalPuan;
+  db.prepare('UPDATE profiles SET puan = ?, xp = ?, streak_days = ?, last_active_date = ?, daily_completed_date = ? WHERE id = ?')
+    .run(puanBalance, xpAfter, nextStreak, today, dailyDate, sub.profileId);
+
+  const reward: ExamReward = {
+    examId,
+    stars: score.stars,
+    correct: score.correct,
+    almost: score.almost,
+    wrong: score.wrong,
+    total: score.total,
+    puanEarned: totalPuan,
+    breakdown,
+    xpBefore,
+    xpAfter,
+    levelBefore,
+    levelAfter: levelForXp(xpAfter),
+    puanBalance,
+    newBadges,
+    newStickers,
+    streak: nextStreak,
+    isDaily: isDailyValid,
+    mastery: masteryChanges,
+  };
+  return reward;
+});
+
+app.post<{ Body: { profileId: string; itemId: string } }>('/api/shop/buy', async (req, reply) => {
+  const { profileId, itemId } = req.body;
+  const item = SHOP_ITEMS.find((i) => i.id === itemId);
+  if (!item) return reply.code(404).send({ error: 'Eşya bulunamadı.' });
+  const pRow = db.prepare('SELECT puan, xp FROM profiles WHERE id = ?').get(profileId) as { puan: number; xp: number } | undefined;
+  if (!pRow) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  const owned = db.prepare('SELECT 1 FROM owned_items WHERE profile_id = ? AND item_id = ?').get(profileId, itemId);
+  if (owned) return reply.code(400).send({ error: 'Bu eşya zaten sende var.' });
+  const lvl = levelForXp(pRow.xp);
+  if (item.minLevel && lvl < item.minLevel) return reply.code(400).send({ error: `Bu eşya için Seviye ${item.minLevel} gerekli.` });
+  if (pRow.puan < item.price) return reply.code(400).send({ error: 'Yeterli puanın yok.' });
+
+  const now = new Date().toISOString();
+  db.prepare('UPDATE profiles SET puan = puan - ? WHERE id = ?').run(item.price, profileId);
+  db.prepare('INSERT INTO owned_items (profile_id, item_id, acquired_at) VALUES (?, ?, ?)').run(profileId, itemId, now);
+
+  // Check shopper badge
+  const ownedBadges = new Set((db.prepare('SELECT badge_id FROM earned_badges WHERE profile_id = ?').all(profileId) as { badge_id: string }[]).map((b) => b.badge_id));
+  if (!ownedBadges.has('shopper')) {
+    const b = BADGES.find((x) => x.id === 'shopper')!;
+    db.prepare('INSERT OR IGNORE INTO earned_badges (profile_id, badge_id, earned_at) VALUES (?, ?, ?)').run(profileId, b.id, now);
+    db.prepare('UPDATE profiles SET puan = puan + ?, xp = xp + ? WHERE id = ?').run(b.bonus, b.bonus, profileId);
+  }
+
+  return getProfileState(profileId);
+});
+
+app.put<{ Params: { id: string }; Body: { avatar: AvatarConfig } }>('/api/profiles/:id/avatar', async (req, reply) => {
+  const res = db.prepare('UPDATE profiles SET avatar_json = ? WHERE id = ?').run(JSON.stringify(req.body.avatar), req.params.id);
+  if (res.changes === 0) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  return { ok: true };
+});
+
+app.post<{ Body: { profileId: string; prizeId: string } }>('/api/prizes/request', async (req, reply) => {
+  const { profileId, prizeId } = req.body;
+  const pRow = db.prepare('SELECT puan FROM profiles WHERE id = ?').get(profileId) as { puan: number } | undefined;
+  const prize = db.prepare('SELECT * FROM prizes WHERE id = ? AND active = 1').get(prizeId) as any;
+  if (!pRow || !prize) return reply.code(404).send({ error: 'Bulunamadı.' });
+  if (pRow.puan < prize.cost) return reply.code(400).send({ error: 'Yeterli puanın yok.' });
+
+  const id = `red-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+  const now = new Date().toISOString();
+  db.prepare('UPDATE profiles SET puan = puan - ? WHERE id = ?').run(prize.cost, profileId);
+  db.prepare('INSERT INTO redemptions (id, profile_id, prize_id, title, emoji, cost, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+    id, profileId, prize.id, prize.title, prize.emoji, prize.cost, 'requested', now,
+  );
+  return getProfileState(profileId);
+});
+
+app.get<{ Params: { id: string } }>('/api/mistakes/:id', async (req) => {
+  const rows = db.prepare('SELECT id, skill, question_json, wrong_count, last_wrong_at FROM mistakes WHERE profile_id = ? AND resolved_at IS NULL ORDER BY last_wrong_at DESC LIMIT 30').all(req.params.id) as any[];
+  return rows.map((r) => ({ id: r.id, skill: r.skill, wrongCount: r.wrong_count, lastWrongAt: r.last_wrong_at, question: JSON.parse(r.question_json) }));
+});
+
+app.post<{ Params: { id: string }; Body: { mistakeId: string } }>('/api/mistakes/:id/resolve', async (req) => {
+  const now = new Date().toISOString();
+  const res = db.prepare('UPDATE mistakes SET resolved_at = ? WHERE id = ? AND profile_id = ? AND resolved_at IS NULL').run(now, req.body.mistakeId, req.params.id);
+  if (res.changes > 0) {
+    db.prepare('UPDATE profiles SET puan = puan + 15, xp = xp + 15 WHERE id = ?').run(req.params.id);
+  }
+  return { ok: true, bonus: res.changes > 0 ? 15 : 0 };
+});
+
+// =====================================================================
+// Parent API
+// =====================================================================
+
+app.post<{ Body: { password: string } }>('/api/parent/login', async (req, reply) => {
+  const stored = getSetting(db, 'parentPasswordHash')!;
+  if (!verifyPassword(req.body.password ?? '', stored)) {
+    return reply.code(401).send({ error: 'Şifre hatalı.' });
+  }
+  return { token: signParentToken(tokenSecret) };
+});
+
+app.post<{ Body: { newPassword: string } }>('/api/parent/password', { preHandler: parentOnly }, async (req, reply) => {
+  if (!req.body.newPassword || req.body.newPassword.length < 4) {
+    return reply.code(400).send({ error: 'Şifre en az 4 karakter olmalı.' });
+  }
+  setSetting(db, 'parentPasswordHash', hashPassword(req.body.newPassword));
+  return { ok: true };
+});
+
+app.put<{ Params: { id: string }; Body: { name?: string; grade?: number; color?: string; settings?: ProfileSettings } }>(
+  '/api/parent/profiles/:id',
+  { preHandler: parentOnly },
+  async (req, reply) => {
+    const row = db.prepare('SELECT * FROM profiles WHERE id = ?').get(req.params.id) as any;
+    if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+    const name = req.body.name?.trim() || row.name;
+    const grade = req.body.grade ?? row.grade;
+    const color = req.body.color ?? row.color;
+    const settings = req.body.settings ? JSON.stringify(req.body.settings) : row.settings_json;
+    db.prepare('UPDATE profiles SET name = ?, grade = ?, color = ?, settings_json = ? WHERE id = ?').run(name, grade, color, settings, req.params.id);
+    return rowToProfile(db.prepare('SELECT * FROM profiles WHERE id = ?').get(req.params.id));
+  },
+);
+
+app.put<{ Params: { id: string }; Body: { skill: string; override: number | null } }>(
+  '/api/parent/mastery/:id',
+  { preHandler: parentOnly },
+  async (req) => {
+    const { skill, override } = req.body;
+    db.prepare(`
+      INSERT INTO mastery (profile_id, skill, level, override)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(profile_id, skill) DO UPDATE SET override = excluded.override
+    `).run(req.params.id, skill, override ?? 1, override);
+    return { ok: true };
+  },
+);
+
+app.get<{ Querystring: { skill?: string } }>('/api/parent/questions', { preHandler: parentOnly }, async (req) => {
+  const rows = req.query.skill
+    ? (db.prepare('SELECT * FROM questions WHERE skill = ? ORDER BY difficulty ASC, created_at DESC').all(req.query.skill) as any[])
+    : (db.prepare('SELECT * FROM questions ORDER BY skill ASC, difficulty ASC, created_at DESC').all() as any[]);
+  return rows.map(rowToQuestion);
+});
+
+app.post<{ Body: Question }>('/api/parent/questions', { preHandler: parentOnly }, async (req) => {
+  const q = req.body;
+  const id = q.id || `q-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO questions (id, skill, grade, difficulty, type, prompt, display, image, emoji, visual_json, choices_json, answer_json, explanation, syllables, tags_json, source, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      skill = excluded.skill, grade = excluded.grade, difficulty = excluded.difficulty, type = excluded.type,
+      prompt = excluded.prompt, display = excluded.display, image = excluded.image, emoji = excluded.emoji,
+      visual_json = excluded.visual_json, choices_json = excluded.choices_json, answer_json = excluded.answer_json,
+      explanation = excluded.explanation, syllables = excluded.syllables, tags_json = excluded.tags_json
+  `).run(
+    id, q.skill, q.grade, q.difficulty, q.type, q.prompt, q.display ?? null, q.image ?? null, q.emoji ?? null,
+    q.visual ? JSON.stringify(q.visual) : null, q.choices ? JSON.stringify(q.choices) : null,
+    q.answer !== undefined ? JSON.stringify(q.answer) : null, q.explanation ?? null, q.syllables ?? null,
+    q.tags ? JSON.stringify(q.tags) : null, q.source ?? 'manual', now,
+  );
+  return { id };
+});
+
+app.delete<{ Params: { id: string } }>('/api/parent/questions/:id', { preHandler: parentOnly }, async (req) => {
+  db.prepare('DELETE FROM questions WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
+app.post('/api/parent/upload', { preHandler: parentOnly }, async (req, reply) => {
+  const file = await req.file();
+  if (!file) return reply.code(400).send({ error: 'Dosya seçilmedi.' });
+  const ext = path.extname(file.filename).toLowerCase() || '.png';
+  const safeName = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+  const dir = path.join(MEDIA_DIR, 'uploads');
+  fs.mkdirSync(dir, { recursive: true });
+  const buf = await file.toBuffer();
+  fs.writeFileSync(path.join(dir, safeName), buf);
+  return { path: `uploads/${safeName}` };
+});
+
+function validateQuestionItem(raw: any): { ok: true; q: Question } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') return { ok: false, error: 'Nesne değil' };
+  if (!raw.skill || typeof raw.skill !== 'string') return { ok: false, error: 'skill eksik' };
+  if (!raw.prompt || typeof raw.prompt !== 'string') return { ok: false, error: 'prompt eksik' };
+  const type = raw.type;
+  if (!['multiple_choice', 'number_input', 'text_input', 'read_aloud'].includes(type)) {
+    return { ok: false, error: `Geçersiz type: ${type}` };
+  }
+  const difficulty = Math.max(1, Math.min(5, Number(raw.difficulty) || 1)) as Level;
+  const grade = Number(raw.grade) || (raw.skill.startsWith('m4') ? 4 : 1);
+  return {
+    ok: true,
+    q: {
+      id: String(raw.id || `imp-${crypto.randomBytes(4).toString('hex')}`),
+      skill: raw.skill,
+      grade,
+      difficulty,
+      type,
+      prompt: raw.prompt,
+      display: raw.display,
+      image: raw.image,
+      emoji: raw.emoji,
+      visual: raw.visual,
+      choices: raw.choices,
+      answer: raw.answer,
+      explanation: raw.explanation,
+      syllables: raw.syllables,
+      tags: raw.tags,
+      source: 'import',
+    },
+  };
+}
+
+app.post('/api/parent/import', { preHandler: parentOnly }, async (req, reply) => {
+  let dryRun = false;
+  let parsedJson: any;
+  const extractedImages = new Map<string, string>(); // original filename -> media relative path
+
+  if (req.isMultipart()) {
+    const file = await req.file();
+    if (!file) return reply.code(400).send({ error: 'Dosya yok.' });
+    dryRun = (req.query as any)?.dryRun === 'true';
+    const buf = await file.toBuffer();
+    if (file.filename.toLowerCase().endsWith('.zip')) {
+      const files = unzipSync(new Uint8Array(buf));
+      const batchId = `imp-${Date.now().toString(36)}`;
+      const batchDir = path.join(MEDIA_DIR, 'imports', batchId);
+      let jsonBytes: Uint8Array | null = null;
+      for (const [entryName, data] of Object.entries(files)) {
+        const base = path.basename(entryName);
+        if (!base || entryName.endsWith('/')) continue;
+        if (base.toLowerCase().endsWith('.json') && !jsonBytes) {
+          jsonBytes = data;
+        } else if (/\.(png|jpe?g|webp|gif|svg)$/i.test(base)) {
+          if (!dryRun) {
+            fs.mkdirSync(batchDir, { recursive: true });
+            fs.writeFileSync(path.join(batchDir, base), data);
+          }
+          extractedImages.set(base, `imports/${batchId}/${base}`);
+          extractedImages.set(entryName, `imports/${batchId}/${base}`);
+        }
+      }
+      if (!jsonBytes) return reply.code(400).send({ error: 'ZIP içinde .json dosyası bulunamadı.' });
+      parsedJson = JSON.parse(Buffer.from(jsonBytes).toString('utf8'));
+    } else {
+      parsedJson = JSON.parse(buf.toString('utf8'));
+    }
+  } else {
+    const body = req.body as any;
+    dryRun = Boolean(body?.dryRun);
+    parsedJson = body?.data ?? body;
+  }
+
+  const list = Array.isArray(parsedJson) ? parsedJson : parsedJson?.questions;
+  if (!Array.isArray(list)) return reply.code(400).send({ error: '"questions" dizisi bulunamadı.' });
+
+  const valid: Question[] = [];
+  const errors: { index: number; error: string }[] = [];
+  list.forEach((item, index) => {
+    const res = validateQuestionItem(item);
+    if (!res.ok) {
+      errors.push({ index, error: res.error });
+    } else {
+      const q = res.q;
+      if (q.image && extractedImages.has(q.image)) q.image = extractedImages.get(q.image);
+      valid.push(q);
+    }
+  });
+
+  if (!dryRun && valid.length > 0) {
+    const now = new Date().toISOString();
+    const stmt = db.prepare(`
+      INSERT INTO questions (id, skill, grade, difficulty, type, prompt, display, image, emoji, visual_json, choices_json, answer_json, explanation, syllables, tags_json, source, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?)
+      ON CONFLICT(id) DO UPDATE SET
+        skill = excluded.skill, grade = excluded.grade, difficulty = excluded.difficulty, type = excluded.type,
+        prompt = excluded.prompt, display = excluded.display, image = excluded.image, emoji = excluded.emoji,
+        visual_json = excluded.visual_json, choices_json = excluded.choices_json, answer_json = excluded.answer_json,
+        explanation = excluded.explanation, syllables = excluded.syllables, tags_json = excluded.tags_json
+    `);
+    for (const q of valid) {
+      stmt.run(
+        q.id, q.skill, q.grade, q.difficulty, q.type, q.prompt, q.display ?? null, q.image ?? null, q.emoji ?? null,
+        q.visual ? JSON.stringify(q.visual) : null, q.choices ? JSON.stringify(q.choices) : null,
+        q.answer !== undefined ? JSON.stringify(q.answer) : null, q.explanation ?? null, q.syllables ?? null,
+        q.tags ? JSON.stringify(q.tags) : null, now,
+      );
+    }
+  }
+
+  return { validCount: valid.length, errorCount: errors.length, errors: errors.slice(0, 20), saved: !dryRun };
+});
+
+app.get('/api/parent/export', { preHandler: parentOnly }, async () => {
+  const rows = db.prepare('SELECT * FROM questions ORDER BY skill, difficulty').all() as any[];
+  return { version: 1, exportedAt: new Date().toISOString(), questions: rows.map(rowToQuestion) };
+});
+
+app.get('/api/parent/prizes', { preHandler: parentOnly }, async () => {
+  return (db.prepare('SELECT * FROM prizes ORDER BY cost ASC').all() as any[]).map((p) => ({ ...p, active: Boolean(p.active) }));
+});
+
+app.post<{ Body: Partial<Prize> & { title: string; cost: number } }>('/api/parent/prizes', { preHandler: parentOnly }, async (req) => {
+  const id = req.body.id || `prize-${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO prizes (id, title, emoji, cost, active, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, cost = excluded.cost, active = excluded.active
+  `).run(id, req.body.title, req.body.emoji || '🎁', Math.max(10, Math.round(req.body.cost)), req.body.active === false ? 0 : 1, now);
+  return { id };
+});
+
+app.get('/api/parent/redemptions', { preHandler: parentOnly }, async () => {
+  return db.prepare(`
+    SELECT r.*, p.name AS profileName
+    FROM redemptions r JOIN profiles p ON p.id = r.profile_id
+    ORDER BY CASE r.status WHEN 'requested' THEN 0 ELSE 1 END, r.created_at DESC
+    LIMIT 50
+  `).all();
+});
+
+app.post<{ Params: { id: string }; Body: { decision: 'approved' | 'rejected' } }>(
+  '/api/parent/redemptions/:id/decide',
+  { preHandler: parentOnly },
+  async (req, reply) => {
+    const r = db.prepare('SELECT * FROM redemptions WHERE id = ?').get(req.params.id) as any;
+    if (!r || r.status !== 'requested') return reply.code(404).send({ error: 'Bekleyen istek bulunamadı.' });
+    const now = new Date().toISOString();
+    db.prepare('UPDATE redemptions SET status = ?, decided_at = ? WHERE id = ?').run(req.body.decision, now, req.params.id);
+    if (req.body.decision === 'rejected') {
+      db.prepare('UPDATE profiles SET puan = puan + ? WHERE id = ?').run(r.cost, r.profile_id);
+    }
+    return { ok: true };
+  },
+);
+
+// Stickers trade
+app.post<{ Body: { profileId: string; stickerId: string } }>('/api/stickers/trade', async (req, reply) => {
+  const { profileId, stickerId } = req.body;
+  const row = db.prepare('SELECT count FROM owned_stickers WHERE profile_id = ? AND sticker_id = ?').get(profileId, stickerId) as { count: number } | undefined;
+  if (!row || row.count <= 1) return reply.code(400).send({ error: 'Takas için fazladan çıkartman olmalı.' });
+  db.prepare('UPDATE owned_stickers SET count = count - 1 WHERE profile_id = ? AND sticker_id = ?').run(profileId, stickerId);
+  db.prepare('UPDATE profiles SET puan = puan + 15, xp = xp + 15 WHERE id = ?').run(profileId);
+  return getProfileState(profileId);
+});
+
+// Family Goal
+app.put<{ Body: Partial<FamilyGoal> }>('/api/parent/family-goal', { preHandler: parentOnly }, async (req) => {
+  const cur = getFamilyGoal();
+  const next: FamilyGoal = {
+    title: req.body.title?.trim() || cur.title,
+    emoji: req.body.emoji || cur.emoji,
+    target: Math.max(100, Number(req.body.target) || cur.target),
+    current: req.body.current !== undefined ? Math.max(0, Number(req.body.current)) : cur.current,
+  };
+  setSetting(db, 'familyGoal', JSON.stringify(next));
+  return next;
+});
+
+// Gemini AI Generator & Review Queue
+app.get('/api/parent/ai/status', { preHandler: parentOnly }, async () => {
+  return { hasKey: Boolean(getSetting(db, 'geminiApiKey')) };
+});
+
+app.post<{ Body: { apiKey: string } }>('/api/parent/ai/key', { preHandler: parentOnly }, async (req, reply) => {
+  if (!req.body.apiKey?.trim()) return reply.code(400).send({ error: 'API anahtarı boş olamaz.' });
+  setSetting(db, 'geminiApiKey', req.body.apiKey.trim());
+  return { ok: true };
+});
+
+app.get('/api/parent/ai/queue', { preHandler: parentOnly }, async () => {
+  return (db.prepare('SELECT * FROM ai_queue ORDER BY created_at DESC').all() as any[]).map(rowToQuestion);
+});
+
+app.post<{ Body: { skill: string; difficulty: Level; count?: number; generateImages?: boolean } }>(
+  '/api/parent/ai/generate',
+  { preHandler: parentOnly },
+  async (req, reply) => {
+    const apiKey = getSetting(db, 'geminiApiKey');
+    if (!apiKey) return reply.code(400).send({ error: 'Önce Gemini API anahtarını kaydedin.' });
+    const { skill, difficulty, count = 5, generateImages = false } = req.body;
+    const grade = skill.startsWith('m4') ? 4 : 1;
+    const generated = await generateQuestionsWithGemini(apiKey, skill, grade, difficulty, Math.min(10, Math.max(1, count)));
+    const now = new Date().toISOString();
+    const stmt = db.prepare(`
+      INSERT INTO ai_queue (id, skill, grade, difficulty, type, prompt, display, image, emoji, choices_json, answer_json, explanation, syllables, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const q of generated) {
+      if (generateImages && skill === 't1.object' && Array.isArray(q.answer) && q.answer[0]) {
+        const img = await generateCartoonImageWithGemini(apiKey, q.answer[0]);
+        if (img) q.image = img;
+      }
+      stmt.run(
+        q.id, q.skill, q.grade, q.difficulty, q.type, q.prompt, q.display ?? null, q.image ?? null, q.emoji ?? null,
+        q.choices ? JSON.stringify(q.choices) : null, q.answer !== undefined ? JSON.stringify(q.answer) : null,
+        q.explanation ?? null, q.syllables ?? null, now,
+      );
+    }
+    return { generated: generated.length };
+  },
+);
+
+app.post<{ Params: { id: string } }>('/api/parent/ai/queue/:id/approve', { preHandler: parentOnly }, async (req, reply) => {
+  const row = db.prepare('SELECT * FROM ai_queue WHERE id = ?').get(req.params.id) as any;
+  if (!row) return reply.code(404).send({ error: 'Soru bulunamadı.' });
+  db.prepare(`
+    INSERT INTO questions (id, skill, grade, difficulty, type, prompt, display, image, emoji, visual_json, choices_json, answer_json, explanation, syllables, tags_json, source, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, 'ai', ?)
+  `).run(
+    row.id, row.skill, row.grade, row.difficulty, row.type, row.prompt, row.display, row.image, row.emoji,
+    row.choices_json, row.answer_json, row.explanation, row.syllables, row.created_at,
+  );
+  db.prepare('DELETE FROM ai_queue WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
+app.delete<{ Params: { id: string } }>('/api/parent/ai/queue/:id', { preHandler: parentOnly }, async (req) => {
+  db.prepare('DELETE FROM ai_queue WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
+// Dynamic Child Profile Create / Delete
+app.post<{ Body: { name: string; grade: number; color?: string } }>('/api/parent/profiles', { preHandler: parentOnly }, async (req, reply) => {
+  if (!req.body.name?.trim()) return reply.code(400).send({ error: 'İsim gerekli.' });
+  return createChildProfile(req.body.name, Number(req.body.grade) || 1, req.body.color || '#ff7eb6');
+});
+
+app.delete<{ Params: { id: string } }>('/api/parent/profiles/:id', { preHandler: parentOnly }, async (req) => {
+  db.prepare('DELETE FROM profiles WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
+// Full Backup & Restore (ZIP of levelup.db + media/)
+function collectDirFiles(dir: string, prefix: string, out: Record<string, Uint8Array>) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    const rel = `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) collectDirFiles(full, rel, out);
+    else out[rel] = new Uint8Array(fs.readFileSync(full));
+  }
+}
+
+app.get('/api/parent/backup', { preHandler: parentOnly }, async (_req, reply) => {
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  const files: Record<string, Uint8Array> = {
+    'levelup.db': new Uint8Array(fs.readFileSync(DB_PATH)),
+  };
+  collectDirFiles(MEDIA_DIR, 'media', files);
+  const zipped = zipSync(files, { level: 6 });
+  const date = new Date().toISOString().slice(0, 10);
+  reply
+    .header('Content-Type', 'application/zip')
+    .header('Content-Disposition', `attachment; filename="bilgi-ormani-yedek-${date}.zip"`);
+  return Buffer.from(zipped);
+});
+
+app.post('/api/parent/restore', async (req, reply) => {
+  const needsSetup = !getSetting(db, 'parentPasswordHash');
+  if (!needsSetup) {
+    const auth = req.headers.authorization;
+    const token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : (req.headers['x-parent-token'] as string | undefined);
+    if (!verifyParentToken(token, tokenSecret)) {
+      return reply.code(401).send({ error: 'Ebeveyn doğrulaması gerekli.' });
+    }
+  }
+  const file = await req.file();
+  if (!file) return reply.code(400).send({ error: 'Yedek dosyası (.zip) seçilmedi.' });
+  const buf = await file.toBuffer();
+  const entries = unzipSync(new Uint8Array(buf));
+  const dbBytes = entries['levelup.db'];
+  if (!dbBytes) return reply.code(400).send({ error: 'Geçersiz yedek: levelup.db bulunamadı.' });
+
+  db.close();
+  try {
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (fs.existsSync(DB_PATH + suffix)) fs.rmSync(DB_PATH + suffix, { force: true });
+    }
+    fs.writeFileSync(DB_PATH, dbBytes);
+    for (const [entryName, data] of Object.entries(entries)) {
+      if (!entryName.startsWith('media/') || entryName.endsWith('/')) continue;
+      const rel = entryName.slice('media/'.length).replace(/\.\./g, '');
+      const dest = path.join(MEDIA_DIR, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, data);
+    }
+  } finally {
+    db = openDb();
+    seedIfNeeded(db);
+    tokenSecret = getSetting(db, 'tokenSecret')!;
+  }
+  return { ok: true };
+});
+
+// Serve built web app if present
+const WEB_DIST = path.resolve(process.cwd(), 'web', 'dist');
+if (fs.existsSync(WEB_DIST)) {
+  await app.register(fastifyStatic, { root: WEB_DIST, prefix: '/' });
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/') || req.url.startsWith('/media/')) {
+      return reply.code(404).send({ error: 'Not found' });
+    }
+    return reply.sendFile('index.html', WEB_DIST);
+  });
+}
+
+const PORT = Number(process.env.PORT || 8080);
+await app.listen({ port: PORT, host: '0.0.0.0' });
+
+const lanIps = Object.values(os.networkInterfaces())
+  .flat()
+  .filter((n): n is os.NetworkInterfaceInfo => Boolean(n && n.family === 'IPv4' && !n.internal))
+  .map((n) => n.address);
+
+console.log(`Bilgi Ormanı hazır!`);
+console.log(`  Bu bilgisayar: http://localhost:${PORT}`);
+for (const ip of lanIps) console.log(`  Ev ağı (tablet/telefon): http://${ip}:${PORT}`);

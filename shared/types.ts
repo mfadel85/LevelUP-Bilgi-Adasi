@@ -1,0 +1,219 @@
+// Shared types used by both the server and the web app.
+// NOTE: keep this file "erasable" TypeScript only (no enums/namespaces) so Node can run it directly.
+
+export type Grade = 1 | 2 | 3 | 4;
+export type SubjectId = 'math' | 'turkce' | 'bilsem';
+export type Level = 1 | 2 | 3 | 4 | 5;
+
+export type QuestionType = 'multiple_choice' | 'number_input' | 'text_input' | 'read_aloud';
+
+/** A choice can be plain text, an image, or a mini SVG visual. */
+export type Choice = string | { text?: string; image?: string; visual?: Visual };
+
+export type BilsemGridData = {
+  size: 2 | 3;
+  /** row-major colors (null/white = empty) */
+  cells: (string | null)[];
+  /** optional small dot in a cell index */
+  dot?: number;
+};
+
+/** Optional visual aid rendered by the client (e.g. emoji counting, fractions, geometry, BİLSEM). */
+export type Visual =
+  | { kind: 'count'; emoji: string; a: number; b: number; op: '+' | '-' }
+  | { kind: 'emoji'; emoji: string }
+  | { kind: 'fraction'; num: number; den: number; shape?: 'pie' | 'bar' }
+  | { kind: 'angle'; deg: number }
+  | { kind: 'rect'; w: number; h: number; unit?: string }
+  | { kind: 'b_grid'; grid: BilsemGridData }
+  | { kind: 'b_overlay'; a: BilsemGridData; b: BilsemGridData }
+  | { kind: 'b_mirror'; grid: BilsemGridData }
+  | { kind: 'b_rotate'; grid: BilsemGridData; deg: 90 | 180 }
+  | { kind: 'b_matrix'; rows: { shape: 'circle' | 'square' | 'triangle' | 'diamond' | 'star' | 'hex'; color: string }[][] }
+  | { kind: 'b_cubes'; cols: number[][] } // heights[row][col]
+  | { kind: 'b_shapes'; shape: 'tri' | 'rect'; parts: number }
+  | { kind: 'b_words'; lines: string[] }
+  | { kind: 'b_cipher'; sampleWord: string; sampleCode: string; targetWord: string };
+
+export interface Question {
+  id: string;
+  skill: string;
+  grade: number;
+  difficulty: Level;
+  type: QuestionType;
+  prompt: string;
+  /** Big text shown in the center (e.g. "8 + 7 = ?"). Optional. */
+  display?: string;
+  /** Image path: absolute URL, or relative to /media (e.g. "seed/objects/kalem.png"). */
+  image?: string;
+  /** Emoji fallback if the image is missing. */
+  emoji?: string;
+  visual?: Visual;
+  choices?: Choice[];
+  /**
+   * multiple_choice: index of the correct choice (number)
+   * number_input: number
+   * text_input: list of accepted strings
+   * read_aloud: not used (parent verified)
+   */
+  answer?: number | string[];
+  explanation?: string;
+  /** read_aloud helper, e.g. "E-la ka-lem al." */
+  syllables?: string;
+  tags?: string[];
+  /** where it came from */
+  source?: 'generator' | 'seed' | 'import' | 'manual' | 'ai';
+}
+
+export type AnswerResult = 'correct' | 'almost' | 'wrong' | 'skipped';
+
+export interface AnsweredQuestion {
+  index: number;
+  skill: string;
+  level: Level;
+  question: Question;
+  given: string | number | null;
+  result: AnswerResult;
+  timeMs: number;
+  /** combo (consecutive correct) count AFTER this answer */
+  combo: number;
+}
+
+export interface ExamSubmission {
+  profileId: string;
+  /** a skill id or a "karma:<subject>" id */
+  topicId: string;
+  subject: SubjectId;
+  startedAt: string;
+  finishedAt: string;
+  questionCount: number;
+  timed: boolean;
+  timeLimitSec: number | null;
+  timeUsedSec: number;
+  /** true when the timer ran out before all questions were answered */
+  timedOut: boolean;
+  isDaily?: boolean;
+  /** staircase level per skill at the end of the exam (used for mastery update) */
+  endLevels: Record<string, number>;
+  answers: AnsweredQuestion[];
+}
+
+export interface RewardLine {
+  label: string;
+  puan: number;
+}
+
+export interface ExamReward {
+  examId: string;
+  stars: 0 | 1 | 2 | 3;
+  correct: number;
+  almost: number;
+  wrong: number;
+  total: number;
+  puanEarned: number;
+  breakdown: RewardLine[];
+  xpBefore: number;
+  xpAfter: number;
+  levelBefore: number;
+  levelAfter: number;
+  puanBalance: number;
+  newBadges: BadgeDef[];
+  newStickers?: { id: string; count: number }[];
+  streak?: number;
+  isDaily?: boolean;
+  mastery: { skill: string; before: number; after: number }[];
+}
+
+export interface BadgeDef {
+  id: string;
+  name: string;
+  description: string;
+  emoji: string;
+  bonus: number;
+}
+
+export interface AvatarConfig {
+  [category: string]: string;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  grade: number;
+  color: string;
+  avatar: AvatarConfig;
+  puan: number;
+  xp: number;
+  settings: ProfileSettings;
+  streak?: number;
+  lastActiveDate?: string | null;
+  dailyCompletedDate?: string | null;
+  createdAt: string;
+}
+
+export interface FamilyGoal {
+  title: string;
+  emoji: string;
+  target: number;
+  current: number;
+}
+
+export interface ProfileSettings {
+  /** read questions aloud with TTS automatically */
+  autoRead: boolean;
+  /** allowed question counts */
+  questionCounts: number[];
+  /** if set, the child can't change the count */
+  lockedCount: number | null;
+  /** if set (true/false), the child can't change the timer toggle */
+  lockedTimer: boolean | null;
+  defaultTimer: boolean;
+  /** seconds per question used to compute the whole-exam countdown */
+  secondsPerQuestion: number;
+}
+
+export interface Prize {
+  id: string;
+  title: string;
+  emoji: string;
+  cost: number;
+  active: boolean;
+}
+
+export interface Redemption {
+  id: string;
+  profileId: string;
+  prizeId: string;
+  title: string;
+  emoji: string;
+  cost: number;
+  status: 'requested' | 'approved' | 'rejected';
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface MasteryRow {
+  skill: string;
+  level: number;
+  override: number | null;
+  attempts: number;
+  correct: number;
+}
+
+export interface ExamSummary {
+  id: string;
+  profileId: string;
+  topicId: string;
+  subject: SubjectId;
+  startedAt: string;
+  finishedAt: string;
+  questionCount: number;
+  timed: boolean;
+  timeLimitSec: number | null;
+  timeUsedSec: number;
+  correct: number;
+  almost: number;
+  wrong: number;
+  stars: number;
+  puanEarned: number;
+}
