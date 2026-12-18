@@ -5,6 +5,7 @@ import type {
   ExamSubmission,
   ExamSummary,
   FamilyGoal,
+  Habit,
   Level,
   MasteryRow,
   Prize,
@@ -26,6 +27,7 @@ export interface BootstrapData {
   badges: BadgeDef[];
   stickers: StickerDef[];
   prizes: Prize[];
+  habits: Habit[];
   familyGoal: FamilyGoal;
 }
 
@@ -38,6 +40,7 @@ export interface ProfileState {
   redemptions: Redemption[];
   history: ExamSummary[];
   mistakeCount: number;
+  completedHabitsToday: string[];
 }
 
 const TOKEN_KEY = 'bilgi_ormani_parent_token';
@@ -167,6 +170,14 @@ export const api = {
     fd.append('file', file);
     return req<{ ok: boolean }>('/api/parent/restore', { method: 'POST', body: fd }, true);
   },
+  completeHabit: (profileId: string, habitId: string) =>
+    req<{ state: ProfileState; awardedPuan: number }>('/api/habits/complete', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, habitId }),
+    }),
+  listHabits: () => req<Habit[]>('/api/parent/habits', {}, true),
+  saveHabit: (h: Partial<Habit> & { title: string; puan: number }) =>
+    req<{ id: string }>('/api/parent/habits', { method: 'POST', body: JSON.stringify(h) }, true),
 };
 
 export function mediaUrl(relOrUrl?: string): string | undefined {

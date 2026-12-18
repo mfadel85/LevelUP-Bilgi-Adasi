@@ -153,6 +153,23 @@ export function openDb(): DatabaseSync {
       syllables TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS habits (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      emoji TEXT NOT NULL,
+      puan INTEGER NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS habit_logs (
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+      date TEXT NOT NULL,
+      completed_at TEXT NOT NULL,
+      PRIMARY KEY (profile_id, habit_id, date)
+    );
   `);
 
   // Safe column migrations for profiles

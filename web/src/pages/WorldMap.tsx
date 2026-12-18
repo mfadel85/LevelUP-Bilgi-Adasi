@@ -1,15 +1,20 @@
+import confetti from 'canvas-confetti';
 import { motion } from 'motion/react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { karmaId, subjectsForGrade } from '../../../shared/skills.ts';
 import { Mascot } from '../components/Mascot.tsx';
 import { TopBar } from '../components/TopBar.tsx';
-import { playClick } from '../lib/audio.ts';
+import { api } from '../lib/api.ts';
+import { playCheer, playClick } from '../lib/audio.ts';
 import { t } from '../lib/i18n.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 
 export function WorldMap() {
   const nav = useNavigate();
-  const { bootstrap, profileState, lang } = useAppStore();
+  const { bootstrap, profileState, lang, setProfileState, init } = useAppStore();
+  const [habitToast, setHabitToast] = useState<string | null>(null);
+  const [busyHabit, setBusyHabit] = useState<string | null>(null);
   const profile = profileState?.profile;
 
   if (!profile || !bootstrap) {
@@ -33,6 +38,22 @@ export function WorldMap() {
     nav('/exam', {
       state: { topicId: karmaId('math', profile!.grade), subject: 'math', count: 5, timed: false, isDaily: true },
     });
+  }
+
+  async function completeHabit(habitId: string, title: string) {
+    if (!profile || busyHabit) return;
+    setBusyHabit(habitId);
+    try {
+      const res = await api.completeHabit(profile.id, habitId);
+      setProfileState(res.state);
+      await init();
+      playCheer();
+      confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
+      setHabitToast(`${title} +${res.awardedPuan} 🪙!`);
+      setTimeout(() => setHabitToast(null), 2800);
+    } finally {
+      setBusyHabit(null);
+    }
   }
 
   return (
@@ -98,6 +119,57 @@ export function WorldMap() {
             </div>
           )}
         </div>
+
+        {/* Daily Habits */}
+        {bootstrap.habits?.length > 0 && (
+          <div className="kid-card p-4 space-y-3 bg-gradient-to-r from-teal-50/95 via-white to-amber-50/95">
+            <div className="flex items-center justify-between">
+              <div className="font-black text-slate-800 text-sm md:text-base flex items-center gap-2">
+                <span>✨</span>
+                <span>{lang === 'en' ? 'My Daily Habits' : 'Günlük Alışkanlıklarım'}</span>
+              </div>
+              {habitToast ? (
+                <span className="text-xs font-black px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 animate-bounce">
+                  {habitToast}
+                </span>
+              ) : (
+                <span className="text-xs font-bold text-slate-500">
+                  {profileState.completedHabitsToday?.length ?? 0} / {bootstrap.habits.length}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {bootstrap.habits.map((h) => {
+                const done = profileState.completedHabitsToday?.includes(h.id);
+                return (
+                  <motion.button
+                    key={h.id}
+                    whileTap={!done ? { scale: 0.96 } : undefined}
+                    disabled={done || busyHabit === h.id}
+                    onClick={() => completeHabit(h.id, h.title)}
+                    className={`rounded-2xl px-4 py-3 border-2 flex items-center justify-between gap-2 transition text-left ${
+                      done
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 cursor-default'
+                        : 'bg-white hover:bg-amber-50 border-amber-200 shadow-[0_4px_0_#fde68a] cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-2xl shrink-0">{h.emoji}</span>
+                      <span className="font-black text-sm truncate">{h.title}</span>
+                    </div>
+                    <span
+                      className={`shrink-0 text-xs font-black px-2.5 py-1 rounded-full ${
+                        done ? 'bg-emerald-200 text-emerald-900' : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      {done ? '✓' : `+${h.puan} 🪙`}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Islands Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 my-2">

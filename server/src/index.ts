@@ -17,6 +17,7 @@ import type {
   ExamReward,
   ExamSubmission,
   FamilyGoal,
+  Habit,
   Level,
   MasteryRow,
   Prize,
@@ -107,7 +108,9 @@ function getProfileState(profileId: string) {
   const history = db.prepare('SELECT id, profile_id AS profileId, topic_id AS topicId, subject, started_at AS startedAt, finished_at AS finishedAt, question_count AS questionCount, timed, time_limit_sec AS timeLimitSec, time_used_sec AS timeUsedSec, correct, almost, wrong, stars, puan_earned AS puanEarned FROM exams WHERE profile_id = ? ORDER BY finished_at DESC LIMIT 30').all(profileId);
   const mistakeCount = (db.prepare('SELECT COUNT(*) AS c FROM mistakes WHERE profile_id = ? AND resolved_at IS NULL').get(profileId) as { c: number }).c;
   const ownedStickers = db.prepare('SELECT sticker_id AS id, count FROM owned_stickers WHERE profile_id = ?').all(profileId) as { id: string; count: number }[];
-  return { profile, mastery: masteryRows, ownedItems, earnedBadges, ownedStickers, redemptions, history, mistakeCount };
+  const today = new Date().toISOString().slice(0, 10);
+  const completedHabitsToday = (db.prepare('SELECT habit_id FROM habit_logs WHERE profile_id = ? AND date = ?').all(profileId, today) as { habit_id: string }[]).map((x) => x.habit_id);
+  return { profile, mastery: masteryRows, ownedItems, earnedBadges, ownedStickers, redemptions, history, mistakeCount, completedHabitsToday };
 }
 
 // =====================================================================
@@ -123,7 +126,11 @@ app.get('/api/bootstrap', async () => {
     active: Boolean(p.active),
   })) as Prize[];
   const needsSetup = !getSetting(db, 'parentPasswordHash');
-  return { needsSetup, profiles, subjects: SUBJECTS, skills: SKILLS, shopItems: SHOP_ITEMS, badges: BADGES, stickers: STICKERS, prizes, familyGoal: getFamilyGoal() };
+  const habits = (db.prepare('SELECT * FROM habits WHERE active = 1 ORDER BY created_at ASC').all() as any[]).map((h) => ({
+    ...h,
+    active: Boolean(h.active),
+  })) as Habit[];
+  return { needsSetup, profiles, subjects: SUBJECTS, skills: SKILLS, shopItems: SHOP_ITEMS, badges: BADGES, stickers: STICKERS, prizes, habits, familyGoal: getFamilyGoal() };
 });
 
 function createChildProfile(name: string, grade: number, color = '#ff7eb6') {
@@ -765,6 +772,39 @@ app.post<{ Body: { name: string; grade: number; color?: string } }>('/api/parent
 app.delete<{ Params: { id: string } }>('/api/parent/profiles/:id', { preHandler: parentOnly }, async (req) => {
   db.prepare('DELETE FROM profiles WHERE id = ?').run(req.params.id);
   return { ok: true };
+});
+
+// Daily Habits
+app.post<{ Body: { profileId: string; habitId: string } }>('/api/habits/complete', async (req, reply) => {
+  const { profileId, habitId } = req.body;
+  const habit = db.prepare('SELECT * FROM habits WHERE id = ? AND active = 1').get(habitId) as any;
+  if (!habit) return reply.code(404).send({ error: 'Alışkanlık bulunamadı.' });
+  const today = new Date().toISOString().slice(0, 10);
+  const exists = db.prepare('SELECT 1 FROM habit_logs WHERE profile_id = ? AND habit_id = ? AND date = ?').get(profileId, habitId, today);
+  if (exists) return reply.code(400).send({ error: 'Bu alışkanlığı bugün zaten tamamladın!' });
+
+  const now = new Date().toISOString();
+  db.prepare('INSERT INTO habit_logs (profile_id, habit_id, date, completed_at) VALUES (?, ?, ?, ?)').run(profileId, habitId, today, now);
+  db.prepare('UPDATE profiles SET puan = puan + ?, xp = xp + ? WHERE id = ?').run(habit.puan, habit.puan, profileId);
+  const fg = getFamilyGoal();
+  fg.current += habit.puan;
+  setSetting(db, 'familyGoal', JSON.stringify(fg));
+
+  return { state: getProfileState(profileId), awardedPuan: habit.puan };
+});
+
+app.get('/api/parent/habits', { preHandler: parentOnly }, async () => {
+  return (db.prepare('SELECT * FROM habits ORDER BY created_at ASC').all() as any[]).map((h) => ({ ...h, active: Boolean(h.active) }));
+});
+
+app.post<{ Body: Partial<Habit> & { title: string; puan: number } }>('/api/parent/habits', { preHandler: parentOnly }, async (req) => {
+  const id = req.body.id || `habit-${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO habits (id, title, emoji, puan, active, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, puan = excluded.puan, active = excluded.active
+  `).run(id, req.body.title.trim(), req.body.emoji || '✨', Math.max(5, Math.round(req.body.puan)), req.body.active === false ? 0 : 1, now);
+  return { id };
 });
 
 // Full Backup & Restore (ZIP of levelup.db + media/)

@@ -158,6 +158,14 @@ export function seedIfNeeded(db: DatabaseSync): void {
     insertPrize.run('prize-movie', 'Sinema Gecesi', '🍿', 800, now);
   }
 
+  const habitCount = (db.prepare('SELECT COUNT(*) AS c FROM habits').get() as { c: number }).c;
+  if (habitCount === 0) {
+    const insertHabit = db.prepare('INSERT INTO habits (id, title, emoji, puan, active, created_at) VALUES (?, ?, ?, ?, 1, ?)');
+    insertHabit.run('habit-namaz', 'Namaz Kıldım', '🕌', 25, now);
+    insertHabit.run('habit-quran', "Kur'an Okudum", '📖', 30, now);
+    insertHabit.run('habit-teeth', 'Dişlerimi Fırçaladım', '🪥', 15, now);
+  }
+
   // Upsert seed questions so adding new seed items later works cleanly without overwriting user edits
   const insertQ = db.prepare(`
     INSERT OR IGNORE INTO questions (id, skill, grade, difficulty, type, prompt, display, image, emoji, visual_json, choices_json, answer_json, explanation, syllables, tags_json, source, created_at)

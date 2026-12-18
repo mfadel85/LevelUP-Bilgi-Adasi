@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SKILLS, skillsFor } from '../../../shared/skills.ts';
-import type { Level, Prize, Profile, Question, Redemption } from '../../../shared/types.ts';
+import type { Habit, Level, Prize, Profile, Question, Redemption } from '../../../shared/types.ts';
 import { TopBar } from '../components/TopBar.tsx';
 import { api, mediaUrl } from '../lib/api.ts';
 import { useAppStore } from '../store/useAppStore.ts';
@@ -23,12 +23,16 @@ export function ParentPage() {
   const [importPreview, setImportPreview] = useState<{ file: File; validCount: number; errorCount: number; errors: { index: number; error: string }[] } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Prizes state
+  // Prizes & Habits state
   const [prizes, setPrizes] = useState<Prize[]>([]);
   const [redemptions, setRedemptions] = useState<(Redemption & { profileName: string })[]>([]);
   const [prizeTitle, setPrizeTitle] = useState('');
   const [prizeEmoji, setPrizeEmoji] = useState('🎁');
   const [prizeCost, setPrizeCost] = useState(300);
+  const [habits, setHabits] = useState<Habit[]>([]);
+  const [habitTitle, setHabitTitle] = useState('');
+  const [habitEmoji, setHabitEmoji] = useState('✨');
+  const [habitPuan, setHabitPuan] = useState(20);
 
   // Password, Add Child & Family Goal state
   const [newPw, setNewPw] = useState('');
@@ -62,9 +66,10 @@ export function ParentPage() {
 
   useEffect(() => {
     if (!parentMode || tab !== 'prizes') return;
-    Promise.all([api.listPrizes(), api.listRedemptions()]).then(([p, r]) => {
+    Promise.all([api.listPrizes(), api.listRedemptions(), api.listHabits()]).then(([p, r, h]) => {
       setPrizes(p);
       setRedemptions(r);
+      setHabits(h);
     });
   }, [parentMode, tab]);
 
@@ -557,6 +562,43 @@ export function ParentPage() {
                   </button>
                 </div>
               ))}
+            </div>
+
+            <div className="kid-card p-5 space-y-3">
+              <h3 className="font-black text-slate-800">✨ Günlük Alışkanlıklar</h3>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!habitTitle.trim()) return;
+                  await api.saveHabit({ title: habitTitle.trim(), emoji: habitEmoji || '✨', puan: habitPuan, active: true });
+                  setHabitTitle('');
+                  setHabits(await api.listHabits());
+                  await init();
+                }}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <input value={habitEmoji} onChange={(e) => setHabitEmoji(e.target.value)} className="w-12 text-center px-2 py-2 rounded-xl border border-slate-300" />
+                <input value={habitTitle} onChange={(e) => setHabitTitle(e.target.value)} placeholder="Yeni alışkanlık (ör: Odamı topladım)" className="flex-1 min-w-44 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                <input type="number" value={habitPuan} onChange={(e) => setHabitPuan(Number(e.target.value))} className="w-20 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                <button type="submit" className="kid-btn px-4 py-2 bg-teal-600 text-white text-sm">Ekle</button>
+              </form>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {habits.map((h) => (
+                  <div key={h.id} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold">
+                    <span>{h.emoji} {h.title} (+{h.puan} 🪙)</span>
+                    <button
+                      onClick={async () => {
+                        await api.saveHabit({ ...h, active: !h.active });
+                        setHabits(await api.listHabits());
+                        await init();
+                      }}
+                      className={`px-3 py-1 rounded-full text-xs ${h.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}`}
+                    >
+                      {h.active ? 'Aktif' : 'Pasif'}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}

@@ -180,6 +180,14 @@ export interface Prize {
   active: boolean;
 }
 
+export interface Habit {
+  id: string;
+  title: string;
+  emoji: string;
+  puan: number;
+  active: boolean;
+}
+
 export interface Redemption {
   id: string;
   profileId: string;
