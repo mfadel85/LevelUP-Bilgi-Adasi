@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { STICKER_PAGES, STICKERS, type StickerPage } from '../../../shared/stickers.ts';
+import { getStickerTheme, STICKER_PAGES, STICKERS, type StickerPage } from '../../../shared/stickers.ts';
 import { TopBar } from '../components/TopBar.tsx';
 import { api } from '../lib/api.ts';
 import { playCheer, playClick } from '../lib/audio.ts';
@@ -25,6 +25,9 @@ export function AlbumPage() {
   const ownedMap = new Map(profileState.ownedStickers.map((s) => [s.id, s.count]));
   const pageInfo = STICKER_PAGES[page];
   const list = STICKERS.filter((s) => s.page === page);
+  const activeThemeId = profileState.profile.settings.placeThemeSticker ?? null;
+  const activeTheme = getStickerTheme(activeThemeId);
+  const placedStickers = profileState.profile.settings.placedStickers ?? [];
 
   async function trade(stickerId: string) {
     playClick();
@@ -34,11 +37,51 @@ export function AlbumPage() {
     setMsg('Fazla çıkartma +15 🪙 puana dönüştü!');
   }
 
+  async function setPlaceTheme(stickerId: string | null) {
+    playClick();
+    const next = await api.savePlaceDecoration(profileState!.profile.id, { placeThemeSticker: stickerId });
+    setProfileState(next);
+    playCheer();
+    setMsg(stickerId ? 'Mekan teması güncellendi! 🎨' : 'Varsayılan temaya dönüldü.');
+  }
+
+  async function togglePinSticker(stickerId: string) {
+    playClick();
+    const exists = placedStickers.includes(stickerId);
+    const updated = exists ? placedStickers.filter((x) => x !== stickerId) : [...placedStickers, stickerId].slice(-8);
+    const next = await api.savePlaceDecoration(profileState!.profile.id, { placedStickers: updated });
+    setProfileState(next);
+    setMsg(exists ? 'Çıkartma mekandan kaldırıldı.' : 'Çıkartma mekanına yapıştırıldı! 📌');
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-violet-50 via-pink-50 to-sky-100 flex flex-col">
       <TopBar backTo="/map" title="Çıkartma Albümü" />
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-6 space-y-5">
         {msg && <div className="kid-card p-3 bg-emerald-50 border-emerald-300 text-emerald-800 font-black text-center text-sm">{msg}</div>}
+
+        {(activeTheme || placedStickers.length > 0) && (
+          <div className="kid-card p-4 bg-white/90 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm font-black text-slate-700 flex items-center gap-2 flex-wrap">
+              <span>🏡 Mekan Süslemesi:</span>
+              {activeTheme && (
+                <span className="px-3 py-1 rounded-full bg-pink-100 text-pink-800 text-xs">
+                  {activeTheme.emoji} {activeTheme.title}
+                </span>
+              )}
+              {placedStickers.length > 0 && (
+                <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-800 text-xs">
+                  📌 {placedStickers.length} yapıştırılmış çıkartma
+                </span>
+              )}
+            </div>
+            {activeTheme && (
+              <button onClick={() => setPlaceTheme(null)} className="kid-btn px-3 py-1.5 bg-slate-200 text-slate-700 text-xs">
+                Temayı Sıfırla
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           {PAGE_KEYS.map((k) => (
@@ -85,6 +128,30 @@ export function AlbumPage() {
                   >
                     {st.rarity === 'epic' ? 'Efsane' : st.rarity === 'rare' ? 'Nadir' : 'Normal'}
                   </span>
+                  {unlocked && (
+                    <div className="flex flex-col gap-1.5 w-full mt-1">
+                      <button
+                        onClick={() => setPlaceTheme(activeThemeId === st.id ? null : st.id)}
+                        className={`kid-btn px-3 py-1 text-xs ${
+                          activeThemeId === st.id
+                            ? 'bg-pink-500 text-white'
+                            : 'bg-pink-100 hover:bg-pink-200 text-pink-800'
+                        }`}
+                      >
+                        {activeThemeId === st.id ? '✓ Temada Aktif' : '🎨 Temayı Kullan'}
+                      </button>
+                      <button
+                        onClick={() => togglePinSticker(st.id)}
+                        className={`kid-btn px-3 py-1 text-xs ${
+                          placedStickers.includes(st.id)
+                            ? 'bg-sky-500 text-white'
+                            : 'bg-sky-100 hover:bg-sky-200 text-sky-800'
+                        }`}
+                      >
+                        {placedStickers.includes(st.id) ? '📌 Mekanda' : '📌 Mekana Yapıştır'}
+                      </button>
+                    </div>
+                  )}
                   {count > 1 && (
                     <button
                       onClick={() => trade(st.id)}

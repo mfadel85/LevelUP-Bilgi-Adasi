@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { SHOP_ITEMS } from '../../../shared/shop.ts';
 import type { AvatarConfig } from '../../../shared/types.ts';
 
@@ -10,6 +11,7 @@ interface Props {
 const find = (id?: string) => SHOP_ITEMS.find((i) => i.id === id);
 
 export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
+  const clipId = `shirt-print-${useId()}`;
   const skin = find(avatar.skin)?.value ?? '#fde2c8';
   const eyes = find(avatar.eyes)?.value ?? 'happy';
   const hair = find(avatar.hair)?.value ?? 'long';
@@ -23,7 +25,7 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
   const bg = find(avatar.bg)?.value ?? 'linear-gradient(180deg, #bae6fd 0%, #dcfce7 100%)';
 
   const outline = '#334155';
-  const topColor = top?.accent ?? '#ff8fab';
+  const topColor = top?.value === 'custom' ? (avatar.topColor || '#ffffff') : (top?.accent ?? '#ff8fab');
   const botColor = bottom?.accent ?? '#5b8def';
   const shoeColor = shoes?.value ?? '#f8fafc';
 
@@ -59,6 +61,18 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
             <circle cx="145" cy="114" r="16" />
           </g>
         )}
+        {hair === 'ponytail' && (
+          <g fill={hairColor} stroke={outline} strokeWidth="3.8" strokeLinejoin="round">
+            <path d="M136 62 C164 64 170 102 154 128 C142 122 140 94 132 76 Z" />
+            <circle cx="136" cy="64" r="6" fill="#ff6b9d" stroke={outline} strokeWidth="2.5" />
+          </g>
+        )}
+        {hair === 'spacebuns' && (
+          <g fill={hairColor} stroke={outline} strokeWidth="3.8">
+            <circle cx="62" cy="36" r="16" />
+            <circle cx="138" cy="36" r="16" />
+          </g>
+        )}
 
         {/* Legs & Shoes */}
         <rect x="74" y="168" width="18" height="28" rx="8" fill={skin} stroke={outline} strokeWidth="3.5" />
@@ -90,6 +104,53 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
         {top?.value === 'rainbow' && (
           <path d="M82 136 A18 18 0 0 1 118 136" fill="none" stroke="#fef08a" strokeWidth="5" strokeLinecap="round" />
         )}
+        {top?.value === 'astronaut' && (
+          <>
+            <rect x="82" y="118" width="36" height="22" rx="6" fill="#ffffff" stroke={outline} strokeWidth="2.5" />
+            <circle cx="92" cy="129" r="3.5" fill="#ef4444" />
+            <circle cx="102" cy="129" r="3.5" fill="#38bdf8" />
+            <line x1="66" y1="114" x2="134" y2="114" stroke="#94a3b8" strokeWidth="4" />
+          </>
+        )}
+        {top?.value === 'hero' && (
+          <>
+            <polygon points="100,115 105,127 118,127 107,135 111,147 100,139 89,147 93,135 82,127 95,127" fill="#fbbf24" stroke={outline} strokeWidth="2" />
+            <path d="M64 112 L52 150 L64 148 Z" fill="#f59e0b" stroke={outline} strokeWidth="2.5" />
+            <path d="M136 112 L148 150 L136 148 Z" fill="#f59e0b" stroke={outline} strokeWidth="2.5" />
+          </>
+        )}
+        {top?.value === 'ninja' && (
+          <>
+            <path d="M66 112 L134 150 M134 112 L66 150" stroke="#475569" strokeWidth="5" strokeLinecap="round" />
+            <rect x="64" y="142" width="72" height="8" rx="3" fill="#ef4444" stroke={outline} strokeWidth="2" />
+          </>
+        )}
+        {top?.value === 'wizard' && (
+          <>
+            <path d="M100 108 L100 154" stroke="#fbbf24" strokeWidth="3.5" />
+            <text x="84" y="136" textAnchor="middle" fontSize="14">✨</text>
+            <text x="116" y="136" textAnchor="middle" fontSize="14">🌙</text>
+          </>
+        )}
+        {top?.value === 'custom' && avatar.topImage && (
+          <>
+            <defs>
+              <clipPath id={clipId}>
+                <rect x="74" y="114" width="52" height="35" rx="7" />
+              </clipPath>
+            </defs>
+            <image
+              href={avatar.topImage}
+              x="74"
+              y="114"
+              width="52"
+              height="35"
+              preserveAspectRatio="xMidYMid slice"
+              clipPath={`url(#${clipId})`}
+            />
+            <rect x="74" y="114" width="52" height="35" rx="7" fill="none" stroke={outline} strokeWidth="1.5" opacity="0.4" />
+          </>
+        )}
 
         {/* Head */}
         <ellipse cx="100" cy="76" rx="44" ry="40" fill={skin} stroke={outline} strokeWidth="4" />
@@ -104,6 +165,18 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
             <circle cx="82" cy="74" r="5.5" fill={outline} />
             <circle cx="84" cy="72" r="2" fill="#fff" />
             <path d="M111 74 Q118 68 125 74" fill="none" stroke={outline} strokeWidth="3.5" strokeLinecap="round" />
+          </>
+        ) : eyes === 'cool' ? (
+          <>
+            <path d="M74 70 L90 74 L74 78" fill="none" stroke={outline} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M126 70 L110 74 L126 78" fill="none" stroke={outline} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        ) : eyes === 'cat' ? (
+          <>
+            <ellipse cx="82" cy="74" rx="5.5" ry="7" fill="#10b981" stroke={outline} strokeWidth="2.5" />
+            <ellipse cx="82" cy="74" rx="2" ry="5" fill={outline} />
+            <ellipse cx="118" cy="74" rx="5.5" ry="7" fill="#10b981" stroke={outline} strokeWidth="2.5" />
+            <ellipse cx="118" cy="74" rx="2" ry="5" fill={outline} />
           </>
         ) : eyes === 'sparkle' ? (
           <>
@@ -127,7 +200,15 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
         <path d="M90 90 Q100 99 110 90" fill="none" stroke={outline} strokeWidth="3.5" strokeLinecap="round" />
 
         {/* Hair front bangs */}
-        <path d="M55 72 C55 42 75 34 100 34 C125 34 145 42 145 72 C136 56 122 50 100 52 C78 50 64 56 55 72 Z" fill={hairColor} stroke={outline} strokeWidth="3.8" strokeLinejoin="round" />
+        {hair === 'spiky' ? (
+          <path d="M55 72 C55 44 74 34 100 34 C126 34 145 44 145 72 L134 54 L122 64 L110 42 L98 62 L84 44 L72 62 L62 52 Z" fill={hairColor} stroke={outline} strokeWidth="3.8" strokeLinejoin="round" />
+        ) : hair === 'short' ? (
+          <path d="M56 70 C56 38 76 32 100 32 C124 32 144 38 144 70 C134 54 118 48 100 48 C82 48 66 54 56 70 Z" fill={hairColor} stroke={outline} strokeWidth="3.8" strokeLinejoin="round" />
+        ) : hair === 'side' ? (
+          <path d="M55 72 C55 40 76 32 100 32 C125 32 145 42 145 72 C132 50 96 46 62 66 Z" fill={hairColor} stroke={outline} strokeWidth="3.8" strokeLinejoin="round" />
+        ) : (
+          <path d="M55 72 C55 42 75 34 100 34 C125 34 145 42 145 72 C136 56 122 50 100 52 C78 50 64 56 55 72 Z" fill={hairColor} stroke={outline} strokeWidth="3.8" strokeLinejoin="round" />
+        )}
 
         {/* Glasses */}
         {glasses?.value === 'round' && (
@@ -149,6 +230,19 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
             <polygon points="82,61 86,70 95,70 88,76 90,85 82,79 74,85 76,76 69,70 78,70" fill="#fbcfe8" fillOpacity="0.45" />
             <polygon points="118,61 122,70 131,70 124,76 126,85 118,79 110,85 112,76 105,70 114,70" fill="#fbcfe8" fillOpacity="0.45" />
             <line x1="94" y1="72" x2="106" y2="72" />
+          </g>
+        )}
+        {glasses?.value === 'heart' && (
+          <g stroke="#f43f5e" strokeWidth="2.8" fill="#fecdd3" fillOpacity="0.45">
+            <path d="M82 82 C70 74 70 63 78 63 C81 63 82 66 82 66 C82 66 83 63 86 63 C94 63 94 74 82 82 Z" />
+            <path d="M118 82 C106 74 106 63 114 63 C117 63 118 66 118 66 C118 66 119 63 122 63 C130 63 130 74 118 82 Z" />
+            <line x1="93" y1="71" x2="107" y2="71" />
+          </g>
+        )}
+        {glasses?.value === 'visor' && (
+          <g stroke={outline} strokeWidth="3">
+            <rect x="64" y="62" width="72" height="22" rx="10" fill="#38bdf8" fillOpacity="0.55" />
+            <line x1="72" y1="68" x2="92" y2="68" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
           </g>
         )}
 
@@ -173,6 +267,33 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
           <g fill={hat.accent} stroke={outline} strokeWidth="3.5" strokeLinejoin="round">
             <polygon points="62,48 68,20 88,38" />
             <polygon points="138,48 132,20 112,38" />
+          </g>
+        )}
+        {hat?.value === 'wizard' && (
+          <g stroke={outline} strokeWidth="3.5" strokeLinejoin="round">
+            <path d="M54 48 L146 48 L130 42 L104 6 L74 42 Z" fill={hat.accent} />
+            <line x1="78" y1="38" x2="122" y2="38" stroke="#fbbf24" strokeWidth="4" />
+          </g>
+        )}
+        {hat?.value === 'helmet' && (
+          <g>
+            <ellipse cx="100" cy="72" rx="50" ry="46" fill="#e0f2fe" fillOpacity="0.28" stroke="#94a3b8" strokeWidth="4" />
+            <path d="M68 44 Q82 34 98 36" fill="none" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" opacity="0.8" />
+          </g>
+        )}
+        {hat?.value === 'beanie' && (
+          <g stroke={outline} strokeWidth="3.5" strokeLinejoin="round">
+            <path d="M56 54 C58 24 142 24 144 54 Z" fill={hat.accent} />
+            <rect x="54" y="46" width="92" height="12" rx="6" fill="#ea580c" />
+            <circle cx="100" cy="24" r="9" fill="#fef08a" />
+          </g>
+        )}
+        {hat?.value === 'flower' && (
+          <g stroke={outline} strokeWidth="2">
+            <circle cx="72" cy="40" r="7" fill="#f472b6" />
+            <circle cx="90" cy="36" r="7" fill="#fbbf24" />
+            <circle cx="110" cy="36" r="7" fill="#a78bfa" />
+            <circle cx="128" cy="40" r="7" fill="#f472b6" />
           </g>
         )}
       </svg>

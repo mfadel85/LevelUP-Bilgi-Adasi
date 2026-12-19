@@ -159,6 +159,7 @@ export function openDb(): DatabaseSync {
       title TEXT NOT NULL,
       emoji TEXT NOT NULL,
       puan INTEGER NOT NULL,
+      daily_target INTEGER NOT NULL DEFAULT 1,
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
@@ -167,16 +168,42 @@ export function openDb(): DatabaseSync {
       profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
       habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
       date TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 1,
       completed_at TEXT NOT NULL,
       PRIMARY KEY (profile_id, habit_id, date)
     );
+
+    CREATE TABLE IF NOT EXISTS books (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      emoji TEXT NOT NULL DEFAULT '📚',
+      total_pages INTEGER NOT NULL,
+      current_page INTEGER NOT NULL DEFAULT 0,
+      completed_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
-  // Safe column migrations for profiles
+  // Safe column migrations for profiles, habits, habit_logs, prizes, and redemptions
   const cols = (db.prepare('PRAGMA table_info(profiles)').all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('streak_days')) db.exec('ALTER TABLE profiles ADD COLUMN streak_days INTEGER NOT NULL DEFAULT 0;');
   if (!cols.includes('last_active_date')) db.exec('ALTER TABLE profiles ADD COLUMN last_active_date TEXT;');
   if (!cols.includes('daily_completed_date')) db.exec('ALTER TABLE profiles ADD COLUMN daily_completed_date TEXT;');
+  if (!cols.includes('habit_stars')) db.exec('ALTER TABLE profiles ADD COLUMN habit_stars INTEGER NOT NULL DEFAULT 0;');
+
+  const habitCols = (db.prepare('PRAGMA table_info(habits)').all() as { name: string }[]).map((c) => c.name);
+  if (!habitCols.includes('daily_target')) db.exec('ALTER TABLE habits ADD COLUMN daily_target INTEGER NOT NULL DEFAULT 1;');
+
+  const habitLogCols = (db.prepare('PRAGMA table_info(habit_logs)').all() as { name: string }[]).map((c) => c.name);
+  if (!habitLogCols.includes('count')) db.exec('ALTER TABLE habit_logs ADD COLUMN count INTEGER NOT NULL DEFAULT 1;');
+
+  const prizeCols = (db.prepare('PRAGMA table_info(prizes)').all() as { name: string }[]).map((c) => c.name);
+  if (!prizeCols.includes('star_cost')) db.exec('ALTER TABLE prizes ADD COLUMN star_cost INTEGER NOT NULL DEFAULT 0;');
+
+  const redCols = (db.prepare('PRAGMA table_info(redemptions)').all() as { name: string }[]).map((c) => c.name);
+  if (!redCols.includes('star_cost')) db.exec('ALTER TABLE redemptions ADD COLUMN star_cost INTEGER NOT NULL DEFAULT 0;');
 
   return db;
 }

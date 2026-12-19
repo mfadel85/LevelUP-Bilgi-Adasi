@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ProfileSettings } from '../../shared/types.ts';
+import { starterItemIds } from '../../shared/shop.ts';
 import { getSetting, setSetting } from './db.ts';
 
 export const SEED_MEDIA_DIR = path.resolve(process.cwd(), 'server', 'seed', 'media');
@@ -137,6 +138,41 @@ const READ_SEEDS: ReadSeed[] = [
   { id: 'r39', difficulty: 5, prompt: 'Kütüphaneden resimli bir hayvanlar kitabı aldım. İçinde zürafalar, filler ve penguenler vardı. En çok da yavru pandayı beğendim.', emoji: '🐼' },
   { id: 'r40', difficulty: 5, prompt: 'Mutfakta anneme kurabiye yaparken yardım ettim. Hamura yıldız ve kalp şekilleri verdik. Fırından çıkınca birlikte afiyetle yedik.', emoji: '🍪' },
   { id: 'r41', difficulty: 5, prompt: 'Yaz tatilinde deniz kenarına gittik. Kardeşimle kumdan büyük bir kale yaptık. Dalgalar gelip kalenin etrafını süsledi.', emoji: '🏖️' },
+  // More L1 (2-3 kelime)
+  { id: 'r42', difficulty: 1, prompt: 'Baba gel.', emoji: '👨' },
+  { id: 'r43', difficulty: 1, prompt: 'Anne gül.', emoji: '👩' },
+  { id: 'r44', difficulty: 1, prompt: 'Kedi süt iç.', emoji: '🐱' },
+  { id: 'r45', difficulty: 1, prompt: 'Topu tut.', emoji: '⚽' },
+  { id: 'r46', difficulty: 1, prompt: 'Güneş açtı.', emoji: '☀️' },
+  { id: 'r47', difficulty: 1, prompt: 'Kar yağdı.', emoji: '❄️' },
+  // More L2 (3-4 kelime)
+  { id: 'r48', difficulty: 2, prompt: 'Küçük tavşan hızlı zıpladı.', emoji: '🐰' },
+  { id: 'r49', difficulty: 2, prompt: 'Annem taze ekmek aldı.', emoji: '🍞' },
+  { id: 'r50', difficulty: 2, prompt: 'Kırmızı araba yolda gitti.', emoji: '🚗' },
+  { id: 'r51', difficulty: 2, prompt: 'Minik kuş şarkı söyledi.', emoji: '🐦' },
+  { id: 'r52', difficulty: 2, prompt: 'Elif güzel resim çizdi.', emoji: '🎨' },
+  { id: 'r53', difficulty: 2, prompt: 'Can okul çantasını taktı.', emoji: '🎒' },
+  // More L3 (5-6 kelime)
+  { id: 'r54', difficulty: 3, prompt: 'Sabah kahvaltıda peynir ve zeytin yedik.', emoji: '🧀' },
+  { id: 'r55', difficulty: 3, prompt: 'Parktaki salıncakta sırayla sallandık.', emoji: '🛝' },
+  { id: 'r56', difficulty: 3, prompt: 'Dedem bahçedeki sarı çiçekleri suladı.', emoji: '🌻' },
+  { id: 'r57', difficulty: 3, prompt: 'Öğretmenimiz sınıfta bize masal okudu.', emoji: '📖' },
+  { id: 'r58', difficulty: 3, prompt: 'Kış gelince ağaçların yaprakları döküldü.', emoji: '🍂' },
+  { id: 'r59', difficulty: 3, prompt: 'Akşam uyumadan önce dişlerimi fırçaladım.', emoji: '🪥' },
+  // More L4 (iki cümle)
+  { id: 'r60', difficulty: 4, prompt: 'Sabah erkenden uyandım ve elimi yüzümü yıkadım. Kahvaltımı yaptıktan sonra okula hazırlandım.', emoji: '☀️' },
+  { id: 'r61', difficulty: 4, prompt: 'Bahçede renkli kelebekler uçuşuyordu. Sessizce yaklaşıp onları izledik.', emoji: '🦋' },
+  { id: 'r62', difficulty: 4, prompt: 'Bugün pazara gidip taze çilek ve muz aldık. Eve gelince meyve salatası yaptık.', emoji: '🍓' },
+  { id: 'r63', difficulty: 4, prompt: 'Küçük kaplumbağa yavaş yavaş yürüyordu. Güneşin altında dinlenmeyi çok seviyordu.', emoji: '🐢' },
+  { id: 'r64', difficulty: 4, prompt: 'Okul bahçesinde arkadaşlarımla ip atladık. Hepimiz çok eğlendik ve güldük.', emoji: '🤸' },
+  { id: 'r65', difficulty: 4, prompt: 'Gece gökyüzünde dolunay vardı. Pencereden bakınca yıldızlar pırıl pırıl parlıyordu.', emoji: '🌕' },
+  // More L5 (kısa metin)
+  { id: 'r66', difficulty: 5, prompt: 'Cumartesi günü ailemle birlikte hayvanat bahçesine gittik. Uzun boyunlu zürafaları ve sevimli maymunları gördük. Dönüşte hep birlikte dondurma yedik.', emoji: '🦒' },
+  { id: 'r67', difficulty: 5, prompt: 'Minik serçe bahçedeki büyük çınar ağacına yuva yaptı. Her sabah erkenden uyanıp neşeyle ötmeye başladı. Onun sesi bütün sokağa neşe verdi.', emoji: '🐦' },
+  { id: 'r68', difficulty: 5, prompt: 'Kardeşimle odamızdaki oyuncakları renklerine göre ayırdık. Kırmızı arabaları bir kutuya, mavi küpleri diğer kutuya koyduk. Odamız tertemiz olunca çok sevindik.', emoji: '🧸' },
+  { id: 'r69', difficulty: 5, prompt: 'İlkbahar gelince doğa yeniden uyandı. Ağaçlar pembe ve beyaz çiçeklerle süslendi. Arılar çiçeklerden bal toplamak için çalışmaya başladı.', emoji: '🌸' },
+  { id: 'r70', difficulty: 5, prompt: 'Bugün fen dersinde fasulye tohumu ektik. Pamukların arasına koyduğumuz tohumlara biraz su verdik. Her gün büyümelerini merakla takip edeceğiz.', emoji: '🌱' },
+  { id: 'r71', difficulty: 5, prompt: 'Akşam yemeğinden sonra babamla satranç oynadık. Taşları dikkatle hareket ettirip güzel hamleler yaptım. Oyunun sonunda birbirimizi tebrik ettik.', emoji: '♟️' },
 ];
 
 export function seedIfNeeded(db: DatabaseSync): void {
@@ -149,21 +185,45 @@ export function seedIfNeeded(db: DatabaseSync): void {
     setSetting(db, 'familyGoal', JSON.stringify({ title: 'Ailece Park & Dondurma', emoji: '🎡', target: 3000, current: 0 }));
   }
 
-  const prizeCount = (db.prepare('SELECT COUNT(*) AS c FROM prizes').get() as { c: number }).c;
-  if (prizeCount === 0) {
-    const insertPrize = db.prepare('INSERT INTO prizes (id, title, emoji, cost, active, created_at) VALUES (?, ?, ?, ?, 1, ?)');
-    insertPrize.run('prize-icecream', 'Dondurma', '🍦', 300, now);
-    insertPrize.run('prize-tablet', '30 dk Ekstra Tablet', '📺', 250, now);
-    insertPrize.run('prize-park', 'Parka Gidiş', '🎡', 500, now);
-    insertPrize.run('prize-movie', 'Sinema Gecesi', '🍿', 800, now);
+  const insertPrize = db.prepare('INSERT OR IGNORE INTO prizes (id, title, emoji, cost, star_cost, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)');
+  insertPrize.run('prize-icecream', 'Dondurma', '🍦', 300, 0, now);
+  insertPrize.run('prize-tablet', '30 dk Ekstra Tablet', '📺', 0, 300, now);
+  insertPrize.run('prize-story', 'Yatmadan Önce Ekstra Masal', '🌙', 0, 200, now);
+  insertPrize.run('prize-park', 'Parka Gidiş', '🎡', 300, 400, now);
+  insertPrize.run('prize-movie', 'Sinema Gecesi', '🍿', 500, 500, now);
+
+  if (!getSetting(db, 'seedPrizesV2')) {
+    db.prepare("UPDATE prizes SET cost = 0, star_cost = 300 WHERE id = 'prize-tablet'").run();
+    db.prepare("UPDATE prizes SET cost = 300, star_cost = 400 WHERE id = 'prize-park'").run();
+    db.prepare("UPDATE prizes SET cost = 500, star_cost = 500 WHERE id = 'prize-movie'").run();
+    setSetting(db, 'seedPrizesV2', '1');
   }
 
-  const habitCount = (db.prepare('SELECT COUNT(*) AS c FROM habits').get() as { c: number }).c;
-  if (habitCount === 0) {
-    const insertHabit = db.prepare('INSERT INTO habits (id, title, emoji, puan, active, created_at) VALUES (?, ?, ?, ?, 1, ?)');
-    insertHabit.run('habit-namaz', 'Namaz Kıldım', '🕌', 25, now);
-    insertHabit.run('habit-quran', "Kur'an Okudum", '📖', 30, now);
-    insertHabit.run('habit-teeth', 'Dişlerimi Fırçaladım', '🪥', 15, now);
+  const insertHabit = db.prepare('INSERT OR IGNORE INTO habits (id, title, emoji, puan, daily_target, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)');
+  insertHabit.run('habit-namaz', 'Namaz Kıldım', '🕌', 100, 5, now);
+  insertHabit.run('habit-quran', "Kur'an Okudum", '📖', 100, 1, now);
+  insertHabit.run('habit-teeth', 'Dişlerimi Fırçaladım', '🪥', 100, 1, now);
+  insertHabit.run('habit-wakeup', "09:00'dan Önce Uyandım", '☀️', 100, 1, now);
+  insertHabit.run('habit-sleep', "23:00'ten Önce Uyudum", '🌙', 100, 1, now);
+  insertHabit.run('habit-meals', 'Yemeklerimi Güzelce Yedim', '🍽️', 100, 3, now);
+
+  if (!getSetting(db, 'seedHabitsV2')) {
+    db.prepare("UPDATE habits SET daily_target = 5 WHERE id = 'habit-namaz' AND daily_target = 1").run();
+    setSetting(db, 'seedHabitsV2', '1');
+  }
+
+  if (!getSetting(db, 'seedHabitsV3')) {
+    db.prepare("UPDATE habits SET puan = 100 WHERE id IN ('habit-namaz', 'habit-quran', 'habit-teeth', 'habit-wakeup', 'habit-sleep', 'habit-meals')").run();
+    setSetting(db, 'seedHabitsV3', '1');
+  }
+
+  // Ensure all profiles own any newly added free starter avatar items
+  const profileIds = (db.prepare('SELECT id FROM profiles').all() as { id: string }[]).map((p) => p.id);
+  if (profileIds.length > 0) {
+    const insertOwned = db.prepare('INSERT OR IGNORE INTO owned_items (profile_id, item_id, acquired_at) VALUES (?, ?, ?)');
+    for (const pid of profileIds) {
+      for (const itemId of starterItemIds()) insertOwned.run(pid, itemId, now);
+    }
   }
 
   // Upsert seed questions so adding new seed items later works cleanly without overwriting user edits

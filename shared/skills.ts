@@ -97,6 +97,16 @@ export const SKILLS: SkillDef[] = [
     description: 'Besin içerikleri, su, mineraller ve sağlıklı beslenme',
     levels: ['Temel besin grupları', 'Besinlerin vücuttaki görevleri', 'Su ve mineraller (Doğru/Yanlış)', 'Besin içerikleri eşleştirme', 'Dengeli beslenme ve sağlık'],
   },
+  {
+    id: 't4.sentence', subject: 'turkce', grade: 4, name: 'Cümle Bilgisi', short: 'Cümle Bilgisi', emoji: '📝', source: 'generator',
+    description: 'Kurallı/devrik, olumlu/olumsuz, sebep-sonuç, öznel/nesnel ve deyimler',
+    levels: ['Kurallı, devrik, olumlu ve soru cümleleri', 'Özne, yüklem ve cümle kurma', 'Sebep-sonuç, amaç-sonuç ve karşılaştırma', 'Öznel/nesnel ve gerçek/hayal ürünü', 'Deyimler, atasözleri ve noktalama'],
+  },
+  {
+    id: 't4.synonym', subject: 'turkce', grade: 4, name: 'Eş ve Zıt Anlamlılar', short: 'Eş & Zıt Anlam', emoji: '🔄', source: 'generator',
+    description: 'Eş anlamlı, zıt anlamlı ve eş sesli kelimeler',
+    levels: ['Temel eş anlamlılar', 'Temel zıt anlamlılar', 'Cümlede eş anlamlı bulma', 'Zıt anlamlı ve olumsuzluk farkı', 'Eş sesli (sesteş) kelimeler'],
+  },
 ];
 
 export const KARMA_PREFIX = 'karma:';

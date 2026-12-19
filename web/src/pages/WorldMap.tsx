@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { karmaId, subjectsForGrade } from '../../../shared/skills.ts';
+import { getStickerTheme, STICKERS } from '../../../shared/stickers.ts';
 import { Mascot } from '../components/Mascot.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { api } from '../lib/api.ts';
@@ -32,6 +33,10 @@ export function WorldMap() {
   const dailyDone = profile.dailyCompletedDate === today;
   const fg = bootstrap.familyGoal;
   const fgPct = fg ? Math.min(100, Math.round((fg.current / fg.target) * 100)) : 0;
+  const placeTheme = getStickerTheme(profile.settings.placeThemeSticker);
+  const placedStickerDefs = (profile.settings.placedStickers ?? [])
+    .map((id) => STICKERS.find((s) => s.id === id))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
 
   function startDaily() {
     playClick();
@@ -40,7 +45,7 @@ export function WorldMap() {
     });
   }
 
-  async function completeHabit(habitId: string, title: string) {
+  async function completeHabit(habitId: string, title: string, target = 1) {
     if (!profile || busyHabit) return;
     setBusyHabit(habitId);
     try {
@@ -49,7 +54,9 @@ export function WorldMap() {
       await init();
       playCheer();
       confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
-      setHabitToast(`${title} +${res.awardedPuan} 🪙!`);
+      const newCount = res.state.habitProgressToday?.[habitId] ?? 1;
+      const progressLabel = target > 1 ? ` (${newCount}/${target})` : '';
+      setHabitToast(`${title}${progressLabel} +${res.awardedStars ?? res.awardedPuan} ⭐!`);
       setTimeout(() => setHabitToast(null), 2800);
     } finally {
       setBusyHabit(null);
@@ -58,12 +65,47 @@ export function WorldMap() {
 
   return (
     <div
-      className="min-h-screen flex flex-col bg-cover bg-center"
-      style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(240,249,255,0.65) 100%), url(/media/seed/map/bg.jpg)` }}
+      className="min-h-screen flex flex-col bg-cover bg-center relative overflow-hidden"
+      style={{
+        backgroundImage: `${
+          placeTheme
+            ? placeTheme.bgGradient
+            : 'linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(240,249,255,0.65) 100%)'
+        }, url(/media/seed/map/bg.jpg)`,
+      }}
     >
       <TopBar />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 flex flex-col gap-6">
+      {placeTheme && (
+        <div className="pointer-events-none select-none absolute inset-x-0 top-16 flex justify-between px-6 opacity-35 text-4xl">
+          <span>{placeTheme.decorEmojis[0]} {placeTheme.decorEmojis[1]}</span>
+          <span>{placeTheme.decorEmojis[2]} {placeTheme.decorEmojis[0]}</span>
+        </div>
+      )}
+
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 flex flex-col gap-6 relative z-10">
+        {(placeTheme || placedStickerDefs.length > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {placeTheme && (
+              <button
+                onClick={() => { playClick(); nav('/album'); }}
+                className={`px-3.5 py-1.5 rounded-full border text-xs font-black flex items-center gap-1.5 shadow-sm ${placeTheme.bannerBg}`}
+              >
+                <span>{placeTheme.decorEmojis.join(' ')}</span>
+                <span>{placeTheme.title}</span>
+              </button>
+            )}
+            {placedStickerDefs.length > 0 && (
+              <div className="flex items-center gap-1.5 bg-white/85 backdrop-blur-sm px-3 py-1 rounded-full border border-white shadow-sm">
+                {placedStickerDefs.map((st) => (
+                  <span key={st.id} title={st.name} className="text-xl leading-none">
+                    {st.emoji}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <Mascot
             pose="happy"
@@ -140,13 +182,15 @@ export function WorldMap() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {bootstrap.habits.map((h) => {
-                const done = profileState.completedHabitsToday?.includes(h.id);
+                const target = h.dailyTarget ?? 1;
+                const count = profileState.habitProgressToday?.[h.id] ?? (profileState.completedHabitsToday?.includes(h.id) ? target : 0);
+                const done = count >= target;
                 return (
                   <motion.button
                     key={h.id}
                     whileTap={!done ? { scale: 0.96 } : undefined}
                     disabled={done || busyHabit === h.id}
-                    onClick={() => completeHabit(h.id, h.title)}
+                    onClick={() => completeHabit(h.id, h.title, target)}
                     className={`rounded-2xl px-4 py-3 border-2 flex items-center justify-between gap-2 transition text-left ${
                       done
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800 cursor-default'
@@ -155,14 +199,21 @@ export function WorldMap() {
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-2xl shrink-0">{h.emoji}</span>
-                      <span className="font-black text-sm truncate">{h.title}</span>
+                      <div className="min-w-0">
+                        <div className="font-black text-sm truncate">{h.title}</div>
+                        {target > 1 && (
+                          <div className="text-xs font-bold text-slate-500">
+                            {count} / {target}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <span
                       className={`shrink-0 text-xs font-black px-2.5 py-1 rounded-full ${
-                        done ? 'bg-emerald-200 text-emerald-900' : 'bg-amber-100 text-amber-900'
+                        done ? 'bg-emerald-200 text-emerald-900' : 'bg-violet-100 text-violet-900'
                       }`}
                     >
-                      {done ? '✓' : `+${h.puan} 🪙`}
+                      {done ? '✓' : `+${h.puan} ⭐`}
                     </span>
                   </motion.button>
                 );
@@ -220,7 +271,14 @@ export function WorldMap() {
         </div>
 
         {/* Bottom Dock */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-auto pt-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-auto pt-2">
+          <button
+            onClick={() => { playClick(); nav('/books'); }}
+            className="kid-btn p-4 bg-orange-500 hover:bg-orange-600 text-white shadow-[0_5px_0_#c2410c] flex flex-col items-center gap-1"
+          >
+            <span className="text-2xl">📚</span>
+            <span className="text-sm font-black">Kitaplığım ({profileState.books?.length ?? 0})</span>
+          </button>
           <button
             onClick={() => { playClick(); nav('/avatar'); }}
             className="kid-btn p-4 bg-pink-500 hover:bg-pink-600 text-white shadow-[0_5px_0_#be185d] flex flex-col items-center gap-1"
@@ -251,7 +309,7 @@ export function WorldMap() {
           </button>
           <button
             onClick={() => { playClick(); nav('/history'); }}
-            className="kid-btn p-4 bg-sky-500 hover:bg-sky-600 text-white shadow-[0_5px_0_#0369a1] flex flex-col items-center gap-1 col-span-2 sm:col-span-1"
+            className="kid-btn p-4 bg-sky-500 hover:bg-sky-600 text-white shadow-[0_5px_0_#0369a1] flex flex-col items-center gap-1"
           >
             <span className="text-2xl">📊</span>
             <span className="text-sm font-black">{t(lang, 'history')}</span>

@@ -44,14 +44,19 @@ export function PrizesPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {bootstrap.prizes.map((p) => {
-            const can = profile.puan >= p.cost;
+            const goldCost = p.cost ?? 0;
+            const starCost = p.starCost ?? 0;
+            const can = profile.puan >= goldCost && (profile.habitStars ?? 0) >= starCost;
             return (
               <div key={p.id} className="kid-card p-5 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <span className="text-4xl">{p.emoji}</span>
                   <div>
                     <div className="font-black text-lg text-slate-800">{p.title}</div>
-                    <div className="text-sm font-extrabold text-amber-700">🪙 {p.cost} puan</div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold mt-0.5">
+                      {goldCost > 0 && <span className="text-amber-700">🪙 {goldCost} Altın</span>}
+                      {starCost > 0 && <span className="text-violet-700">⭐ {starCost} Yıldız</span>}
+                    </div>
                   </div>
                 </div>
                 <button
@@ -76,7 +81,11 @@ export function PrizesPage() {
             <div className="space-y-2">
               {redemptions.map((r) => (
                 <div key={r.id} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold">
-                  <span>{r.emoji} {r.title} ({r.cost} 🪙)</span>
+                  <span>
+                    {r.emoji} {r.title} (
+                    {[r.cost > 0 ? `${r.cost} 🪙` : '', (r.starCost ?? 0) > 0 ? `${r.starCost} ⭐` : ''].filter(Boolean).join(' + ')}
+                    )
+                  </span>
                   <span
                     className={`px-3 py-1 rounded-full text-xs font-black ${
                       r.status === 'approved'

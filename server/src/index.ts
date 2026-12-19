@@ -14,6 +14,7 @@ import { SKILLS, SUBJECTS } from '../../shared/skills.ts';
 import { drawStickerPack, STICKERS } from '../../shared/stickers.ts';
 import type {
   AvatarConfig,
+  Book,
   ExamReward,
   ExamSubmission,
   FamilyGoal,
@@ -62,6 +63,7 @@ function rowToProfile(r: any): Profile {
     color: r.color,
     avatar: JSON.parse(r.avatar_json),
     puan: r.puan,
+    habitStars: r.habit_stars ?? 0,
     xp: r.xp,
     settings: JSON.parse(r.settings_json),
     streak: r.streak_days ?? 0,
@@ -97,6 +99,17 @@ function rowToQuestion(r: any): Question {
   };
 }
 
+function rowToHabit(h: any): Habit {
+  return {
+    id: h.id,
+    title: h.title,
+    emoji: h.emoji,
+    puan: h.puan,
+    dailyTarget: h.daily_target ?? 1,
+    active: Boolean(h.active),
+  };
+}
+
 function getProfileState(profileId: string) {
   const row = db.prepare('SELECT * FROM profiles WHERE id = ?').get(profileId);
   if (!row) return null;
@@ -104,13 +117,34 @@ function getProfileState(profileId: string) {
   const masteryRows = db.prepare('SELECT skill, level, override, attempts, correct FROM mastery WHERE profile_id = ?').all(profileId) as unknown as MasteryRow[];
   const ownedItems = (db.prepare('SELECT item_id FROM owned_items WHERE profile_id = ?').all(profileId) as { item_id: string }[]).map((x) => x.item_id);
   const earnedBadges = (db.prepare('SELECT badge_id, earned_at FROM earned_badges WHERE profile_id = ?').all(profileId) as { badge_id: string; earned_at: string }[]);
-  const redemptions = db.prepare('SELECT * FROM redemptions WHERE profile_id = ? ORDER BY created_at DESC LIMIT 20').all(profileId) as unknown as Redemption[];
+  const redemptions = db.prepare(`
+    SELECT id, profile_id AS profileId, prize_id AS prizeId, title, emoji, cost, COALESCE(star_cost, 0) AS starCost, status, created_at AS createdAt, decided_at AS decidedAt
+    FROM redemptions WHERE profile_id = ? ORDER BY created_at DESC LIMIT 20
+  `).all(profileId) as unknown as Redemption[];
   const history = db.prepare('SELECT id, profile_id AS profileId, topic_id AS topicId, subject, started_at AS startedAt, finished_at AS finishedAt, question_count AS questionCount, timed, time_limit_sec AS timeLimitSec, time_used_sec AS timeUsedSec, correct, almost, wrong, stars, puan_earned AS puanEarned FROM exams WHERE profile_id = ? ORDER BY finished_at DESC LIMIT 30').all(profileId);
   const mistakeCount = (db.prepare('SELECT COUNT(*) AS c FROM mistakes WHERE profile_id = ? AND resolved_at IS NULL').get(profileId) as { c: number }).c;
   const ownedStickers = db.prepare('SELECT sticker_id AS id, count FROM owned_stickers WHERE profile_id = ?').all(profileId) as { id: string; count: number }[];
   const today = new Date().toISOString().slice(0, 10);
-  const completedHabitsToday = (db.prepare('SELECT habit_id FROM habit_logs WHERE profile_id = ? AND date = ?').all(profileId, today) as { habit_id: string }[]).map((x) => x.habit_id);
-  return { profile, mastery: masteryRows, ownedItems, earnedBadges, ownedStickers, redemptions, history, mistakeCount, completedHabitsToday };
+  const habitLogRows = db.prepare(`
+    SELECT hl.habit_id, hl.count, COALESCE(h.daily_target, 1) AS daily_target
+    FROM habit_logs hl
+    LEFT JOIN habits h ON h.id = hl.habit_id
+    WHERE hl.profile_id = ? AND hl.date = ?
+  `).all(profileId, today) as { habit_id: string; count: number; daily_target: number }[];
+  const habitProgressToday: Record<string, number> = {};
+  const completedHabitsToday: string[] = [];
+  for (const hl of habitLogRows) {
+    const count = hl.count ?? 1;
+    habitProgressToday[hl.habit_id] = count;
+    if (count >= (hl.daily_target ?? 1)) {
+      completedHabitsToday.push(hl.habit_id);
+    }
+  }
+  const books = db.prepare(`
+    SELECT id, profile_id AS profileId, title, emoji, total_pages AS totalPages, current_page AS currentPage, completed_count AS completedCount, created_at AS createdAt, updated_at AS updatedAt
+    FROM books WHERE profile_id = ? ORDER BY updated_at DESC
+  `).all(profileId) as unknown as Book[];
+  return { profile, mastery: masteryRows, ownedItems, earnedBadges, ownedStickers, redemptions, history, mistakeCount, completedHabitsToday, habitProgressToday, books };
 }
 
 // =====================================================================
@@ -121,15 +155,13 @@ app.get('/api/health', async () => ({ ok: true }));
 
 app.get('/api/bootstrap', async () => {
   const profiles = (db.prepare('SELECT * FROM profiles ORDER BY created_at ASC').all() as any[]).map(rowToProfile);
-  const prizes = (db.prepare('SELECT * FROM prizes WHERE active = 1 ORDER BY cost ASC').all() as any[]).map((p) => ({
+  const prizes = (db.prepare('SELECT * FROM prizes WHERE active = 1 ORDER BY cost ASC, star_cost ASC').all() as any[]).map((p) => ({
     ...p,
+    starCost: p.star_cost ?? 0,
     active: Boolean(p.active),
   })) as Prize[];
   const needsSetup = !getSetting(db, 'parentPasswordHash');
-  const habits = (db.prepare('SELECT * FROM habits WHERE active = 1 ORDER BY created_at ASC').all() as any[]).map((h) => ({
-    ...h,
-    active: Boolean(h.active),
-  })) as Habit[];
+  const habits = (db.prepare('SELECT * FROM habits WHERE active = 1 ORDER BY created_at ASC').all() as any[]).map(rowToHabit);
   return { needsSetup, profiles, subjects: SUBJECTS, skills: SKILLS, shopItems: SHOP_ITEMS, badges: BADGES, stickers: STICKERS, prizes, habits, familyGoal: getFamilyGoal() };
 });
 
@@ -167,8 +199,8 @@ app.get<{ Params: { id: string } }>('/api/profiles/:id', async (req, reply) => {
   return state;
 });
 
-app.post<{ Body: { profileId: string; skill: string; level?: number; seenIds?: string[] } }>('/api/exam/next', async (req, reply) => {
-  const { profileId, skill, seenIds = [] } = req.body;
+app.post<{ Body: { profileId: string; skill: string; level?: number; seenIds?: string[]; readMode?: 'normal' | 'long' } }>('/api/exam/next', async (req, reply) => {
+  const { profileId, skill, seenIds = [], readMode } = req.body;
   const mRow = db.prepare('SELECT level, override FROM mastery WHERE profile_id = ? AND skill = ?').get(profileId, skill) as { level: number; override: number | null } | undefined;
   const lvl = (req.body.level ? Math.max(1, Math.min(5, Math.round(req.body.level))) : startLevel(mRow?.level, mRow?.override)) as Level;
 
@@ -178,8 +210,17 @@ app.post<{ Body: { profileId: string; skill: string; level?: number; seenIds?: s
   }
 
   // Bank question: prefer exact difficulty and not in seenIds; fallback to nearest difficulty
-  const rows = db.prepare('SELECT * FROM questions WHERE skill = ?').all(skill) as any[];
+  let rows = db.prepare('SELECT * FROM questions WHERE skill = ?').all(skill) as any[];
   if (rows.length === 0) return reply.code(404).send({ error: 'Bu konu için soru bulunamadı.' });
+
+  if (skill === 't1.read' && (readMode === 'normal' || readMode === 'long')) {
+    const wordCount = (s: string) => String(s || '').trim().split(/\s+/).filter(Boolean).length;
+    const filtered = readMode === 'long'
+      ? rows.filter((r) => wordCount(r.prompt) > 7)
+      : rows.filter((r) => wordCount(r.prompt) <= 7);
+    if (filtered.length > 0) rows = filtered;
+  }
+
   const seen = new Set(seenIds);
   const unseen = rows.filter((r) => !seen.has(r.id));
   const pool = unseen.length > 0 ? unseen : rows;
@@ -397,18 +438,50 @@ app.put<{ Params: { id: string }; Body: { avatar: AvatarConfig } }>('/api/profil
   return { ok: true };
 });
 
+app.post<{ Params: { id: string }; Body: { dataUrl: string } }>('/api/profiles/:id/shirt', async (req, reply) => {
+  const { dataUrl } = req.body;
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl || '');
+  if (!match) return reply.code(400).send({ error: 'Geçersiz resim formatı.' });
+  const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
+  const buf = Buffer.from(match[2], 'base64');
+  if (buf.length > 2 * 1024 * 1024) return reply.code(400).send({ error: 'Resim çok büyük (maksimum 2 MB).' });
+  const dir = path.join(MEDIA_DIR, 'shirts');
+  fs.mkdirSync(dir, { recursive: true });
+  const filename = `${req.params.id}-${Date.now()}.${ext}`;
+  fs.writeFileSync(path.join(dir, filename), buf);
+  return { imageUrl: `/media/shirts/${filename}` };
+});
+
+app.post<{ Params: { id: string }; Body: { placeThemeSticker?: string | null; placedStickers?: string[] } }>('/api/profiles/:id/place', async (req, reply) => {
+  const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(req.params.id) as { settings_json: string } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  if (req.body.placeThemeSticker !== undefined) {
+    settings.placeThemeSticker = req.body.placeThemeSticker;
+  }
+  if (req.body.placedStickers !== undefined) {
+    settings.placedStickers = req.body.placedStickers.slice(0, 8);
+  }
+  db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), req.params.id);
+  return getProfileState(req.params.id);
+});
+
 app.post<{ Body: { profileId: string; prizeId: string } }>('/api/prizes/request', async (req, reply) => {
   const { profileId, prizeId } = req.body;
-  const pRow = db.prepare('SELECT puan FROM profiles WHERE id = ?').get(profileId) as { puan: number } | undefined;
+  const pRow = db.prepare('SELECT puan, habit_stars FROM profiles WHERE id = ?').get(profileId) as { puan: number; habit_stars: number } | undefined;
   const prize = db.prepare('SELECT * FROM prizes WHERE id = ? AND active = 1').get(prizeId) as any;
   if (!pRow || !prize) return reply.code(404).send({ error: 'Bulunamadı.' });
-  if (pRow.puan < prize.cost) return reply.code(400).send({ error: 'Yeterli puanın yok.' });
+  const goldCost = prize.cost ?? 0;
+  const starCost = prize.star_cost ?? 0;
+  if (pRow.puan < goldCost || (pRow.habit_stars ?? 0) < starCost) {
+    return reply.code(400).send({ error: 'Yeterli altın veya yıldızın yok.' });
+  }
 
   const id = `red-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
   const now = new Date().toISOString();
-  db.prepare('UPDATE profiles SET puan = puan - ? WHERE id = ?').run(prize.cost, profileId);
-  db.prepare('INSERT INTO redemptions (id, profile_id, prize_id, title, emoji, cost, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-    id, profileId, prize.id, prize.title, prize.emoji, prize.cost, 'requested', now,
+  db.prepare('UPDATE profiles SET puan = puan - ?, habit_stars = habit_stars - ? WHERE id = ?').run(goldCost, starCost, profileId);
+  db.prepare('INSERT INTO redemptions (id, profile_id, prize_id, title, emoji, cost, star_cost, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+    id, profileId, prize.id, prize.title, prize.emoji, goldCost, starCost, 'requested', now,
   );
   return getProfileState(profileId);
 });
@@ -640,22 +713,28 @@ app.get('/api/parent/export', { preHandler: parentOnly }, async () => {
 });
 
 app.get('/api/parent/prizes', { preHandler: parentOnly }, async () => {
-  return (db.prepare('SELECT * FROM prizes ORDER BY cost ASC').all() as any[]).map((p) => ({ ...p, active: Boolean(p.active) }));
+  return (db.prepare('SELECT * FROM prizes ORDER BY cost ASC, star_cost ASC').all() as any[]).map((p) => ({
+    ...p,
+    starCost: p.star_cost ?? 0,
+    active: Boolean(p.active),
+  }));
 });
 
-app.post<{ Body: Partial<Prize> & { title: string; cost: number } }>('/api/parent/prizes', { preHandler: parentOnly }, async (req) => {
+app.post<{ Body: Partial<Prize> & { title: string; cost: number; starCost?: number } }>('/api/parent/prizes', { preHandler: parentOnly }, async (req) => {
   const id = req.body.id || `prize-${crypto.randomBytes(3).toString('hex')}`;
   const now = new Date().toISOString();
+  const goldCost = Math.max(0, Math.round(req.body.cost ?? 0));
+  const starCost = Math.max(0, Math.round(req.body.starCost ?? 0));
   db.prepare(`
-    INSERT INTO prizes (id, title, emoji, cost, active, created_at) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, cost = excluded.cost, active = excluded.active
-  `).run(id, req.body.title, req.body.emoji || '🎁', Math.max(10, Math.round(req.body.cost)), req.body.active === false ? 0 : 1, now);
+    INSERT INTO prizes (id, title, emoji, cost, star_cost, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, cost = excluded.cost, star_cost = excluded.star_cost, active = excluded.active
+  `).run(id, req.body.title, req.body.emoji || '🎁', goldCost === 0 && starCost === 0 ? 100 : goldCost, starCost, req.body.active === false ? 0 : 1, now);
   return { id };
 });
 
 app.get('/api/parent/redemptions', { preHandler: parentOnly }, async () => {
   return db.prepare(`
-    SELECT r.*, p.name AS profileName
+    SELECT r.*, COALESCE(r.star_cost, 0) AS starCost, p.name AS profileName
     FROM redemptions r JOIN profiles p ON p.id = r.profile_id
     ORDER BY CASE r.status WHEN 'requested' THEN 0 ELSE 1 END, r.created_at DESC
     LIMIT 50
@@ -671,7 +750,11 @@ app.post<{ Params: { id: string }; Body: { decision: 'approved' | 'rejected' } }
     const now = new Date().toISOString();
     db.prepare('UPDATE redemptions SET status = ?, decided_at = ? WHERE id = ?').run(req.body.decision, now, req.params.id);
     if (req.body.decision === 'rejected') {
-      db.prepare('UPDATE profiles SET puan = puan + ? WHERE id = ?').run(r.cost, r.profile_id);
+      db.prepare('UPDATE profiles SET puan = puan + ?, habit_stars = habit_stars + ? WHERE id = ?').run(
+        r.cost ?? 0,
+        r.star_cost ?? 0,
+        r.profile_id,
+      );
     }
     return { ok: true };
   },
@@ -780,31 +863,95 @@ app.post<{ Body: { profileId: string; habitId: string } }>('/api/habits/complete
   const habit = db.prepare('SELECT * FROM habits WHERE id = ? AND active = 1').get(habitId) as any;
   if (!habit) return reply.code(404).send({ error: 'Alışkanlık bulunamadı.' });
   const today = new Date().toISOString().slice(0, 10);
-  const exists = db.prepare('SELECT 1 FROM habit_logs WHERE profile_id = ? AND habit_id = ? AND date = ?').get(profileId, habitId, today);
-  if (exists) return reply.code(400).send({ error: 'Bu alışkanlığı bugün zaten tamamladın!' });
+  const target = Math.max(1, habit.daily_target ?? 1);
+  const existing = db.prepare('SELECT count FROM habit_logs WHERE profile_id = ? AND habit_id = ? AND date = ?').get(profileId, habitId, today) as { count: number } | undefined;
+  const currentCount = existing?.count ?? 0;
+  if (currentCount >= target) return reply.code(400).send({ error: 'Bu alışkanlığı bugün zaten tamamladın!' });
 
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO habit_logs (profile_id, habit_id, date, completed_at) VALUES (?, ?, ?, ?)').run(profileId, habitId, today, now);
-  db.prepare('UPDATE profiles SET puan = puan + ?, xp = xp + ? WHERE id = ?').run(habit.puan, habit.puan, profileId);
+  if (existing) {
+    db.prepare('UPDATE habit_logs SET count = count + 1, completed_at = ? WHERE profile_id = ? AND habit_id = ? AND date = ?').run(now, profileId, habitId, today);
+  } else {
+    db.prepare('INSERT INTO habit_logs (profile_id, habit_id, date, count, completed_at) VALUES (?, ?, ?, 1, ?)').run(profileId, habitId, today, now);
+  }
+  db.prepare('UPDATE profiles SET habit_stars = habit_stars + ?, xp = xp + ? WHERE id = ?').run(habit.puan, habit.puan, profileId);
   const fg = getFamilyGoal();
   fg.current += habit.puan;
   setSetting(db, 'familyGoal', JSON.stringify(fg));
 
-  return { state: getProfileState(profileId), awardedPuan: habit.puan };
+  return { state: getProfileState(profileId), awardedPuan: habit.puan, awardedStars: habit.puan };
 });
 
 app.get('/api/parent/habits', { preHandler: parentOnly }, async () => {
-  return (db.prepare('SELECT * FROM habits ORDER BY created_at ASC').all() as any[]).map((h) => ({ ...h, active: Boolean(h.active) }));
+  return (db.prepare('SELECT * FROM habits ORDER BY created_at ASC').all() as any[]).map(rowToHabit);
 });
 
 app.post<{ Body: Partial<Habit> & { title: string; puan: number } }>('/api/parent/habits', { preHandler: parentOnly }, async (req) => {
   const id = req.body.id || `habit-${crypto.randomBytes(3).toString('hex')}`;
   const now = new Date().toISOString();
+  const dailyTarget = Math.max(1, Math.round(req.body.dailyTarget ?? 1));
   db.prepare(`
-    INSERT INTO habits (id, title, emoji, puan, active, created_at) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, puan = excluded.puan, active = excluded.active
-  `).run(id, req.body.title.trim(), req.body.emoji || '✨', Math.max(5, Math.round(req.body.puan)), req.body.active === false ? 0 : 1, now);
+    INSERT INTO habits (id, title, emoji, puan, daily_target, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, puan = excluded.puan, daily_target = excluded.daily_target, active = excluded.active
+  `).run(id, req.body.title.trim(), req.body.emoji || '✨', Math.max(5, Math.round(req.body.puan)), dailyTarget, req.body.active === false ? 0 : 1, now);
   return { id };
+});
+
+app.delete<{ Params: { id: string } }>('/api/parent/habits/:id', { preHandler: parentOnly }, async (req) => {
+  db.prepare('DELETE FROM habits WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
+// Books (5 puan per page + 200 puan on book completion)
+app.post<{ Body: { profileId: string; title: string; totalPages: number; emoji?: string } }>('/api/books', async (req, reply) => {
+  const { profileId, title, totalPages, emoji } = req.body;
+  if (!title?.trim()) return reply.code(400).send({ error: 'Kitap adı gerekli.' });
+  const pages = Math.max(1, Math.min(5000, Math.round(totalPages || 1)));
+  const id = `book-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO books (id, profile_id, title, emoji, total_pages, current_page, completed_count, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)
+  `).run(id, profileId, title.trim(), emoji || '📚', pages, now, now);
+  return { state: getProfileState(profileId), bookId: id };
+});
+
+app.post<{ Params: { id: string }; Body: { profileId: string; pages: number } }>('/api/books/:id/read', async (req, reply) => {
+  const { profileId, pages } = req.body;
+  const book = db.prepare('SELECT * FROM books WHERE id = ? AND profile_id = ?').get(req.params.id, profileId) as any;
+  if (!book) return reply.code(404).send({ error: 'Kitap bulunamadı.' });
+  const remaining = Math.max(0, book.total_pages - book.current_page);
+  if (remaining === 0) return reply.code(400).send({ error: 'Bu kitap zaten bitti! Tekrar okumak için baştan başlatabilirsin.' });
+  const pagesRead = Math.max(1, Math.min(remaining, Math.round(pages || 1)));
+  const nextPage = book.current_page + pagesRead;
+  const finishedBook = nextPage >= book.total_pages;
+  const awardedPuan = pagesRead * 5 + (finishedBook ? 200 : 0);
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    UPDATE books SET current_page = ?, completed_count = completed_count + ?, updated_at = ? WHERE id = ?
+  `).run(nextPage, finishedBook ? 1 : 0, now, book.id);
+  db.prepare('UPDATE profiles SET puan = puan + ?, xp = xp + ? WHERE id = ?').run(awardedPuan, awardedPuan, profileId);
+  const fg = getFamilyGoal();
+  fg.current += awardedPuan;
+  setSetting(db, 'familyGoal', JSON.stringify(fg));
+
+  return { state: getProfileState(profileId), awardedPuan, pagesRead, finishedBook };
+});
+
+app.post<{ Params: { id: string }; Body: { profileId: string } }>('/api/books/:id/restart', async (req, reply) => {
+  const res = db.prepare('UPDATE books SET current_page = 0, updated_at = ? WHERE id = ? AND profile_id = ?').run(
+    new Date().toISOString(),
+    req.params.id,
+    req.body.profileId,
+  );
+  if (res.changes === 0) return reply.code(404).send({ error: 'Kitap bulunamadı.' });
+  return { state: getProfileState(req.body.profileId) };
+});
+
+app.delete<{ Params: { id: string }; Body: { profileId: string } }>('/api/books/:id', async (req) => {
+  db.prepare('DELETE FROM books WHERE id = ? AND profile_id = ?').run(req.params.id, req.body.profileId);
+  return { state: getProfileState(req.body.profileId) };
 });
 
 // Full Backup & Restore (ZIP of levelup.db + media/)

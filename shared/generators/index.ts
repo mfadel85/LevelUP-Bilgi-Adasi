@@ -4,6 +4,7 @@ import { genDiv4, genMul4 } from './math4.ts';
 import { genFrac4, genGeo4 } from './geo_frac4.ts';
 import { genBilsemLogic, genBilsemPattern, genBilsemVisual } from './bilsem.ts';
 import { genFenFood4, genFenForce4 } from './fen4.ts';
+import { genTurkceSentence4, genTurkceSynonym4 } from './turkce4.ts';
 import { defaultRng, type Rng } from './util.ts';
 
 export type Generator = (level: Level, rng: Rng) => Question;
@@ -20,6 +21,8 @@ export const GENERATORS: Record<string, Generator> = {
   'b1.logic': genBilsemLogic,
   'f4.force': genFenForce4,
   'f4.food': genFenFood4,
+  't4.sentence': genTurkceSentence4,
+  't4.synonym': genTurkceSynonym4,
 };
 
 export function hasGenerator(skill: string): boolean {

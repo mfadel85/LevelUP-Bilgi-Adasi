@@ -25,6 +25,7 @@ interface ExamLocationState {
   count: number;
   timed: boolean;
   isDaily?: boolean;
+  readMode?: 'normal' | 'long';
 }
 
 export function ExamPage() {
@@ -74,7 +75,7 @@ export function ExamPage() {
       const sk = skills[idx % skills.length];
       const lvl = currentStaircases[sk.id]?.level ?? 1;
       try {
-        const res = await api.nextQuestion(profile.id, sk.id, lvl, seenRef.current);
+        const res = await api.nextQuestion(profile.id, sk.id, lvl, seenRef.current, state?.readMode);
         seenRef.current.push(res.question.id);
         setQuestion(res.question);
         qStartRef.current = Date.now();

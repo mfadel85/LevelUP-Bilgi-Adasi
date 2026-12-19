@@ -144,6 +144,7 @@ export interface Profile {
   color: string;
   avatar: AvatarConfig;
   puan: number;
+  habitStars?: number;
   xp: number;
   settings: ProfileSettings;
   streak?: number;
@@ -171,6 +172,22 @@ export interface ProfileSettings {
   defaultTimer: boolean;
   /** seconds per question used to compute the whole-exam countdown */
   secondsPerQuestion: number;
+  /** sticker id used to theme the WorldMap place */
+  placeThemeSticker?: string | null;
+  /** sticker ids pinned to decorate the WorldMap place */
+  placedStickers?: string[];
+}
+
+export interface Book {
+  id: string;
+  profileId: string;
+  title: string;
+  emoji: string;
+  totalPages: number;
+  currentPage: number;
+  completedCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Prize {
@@ -178,6 +195,7 @@ export interface Prize {
   title: string;
   emoji: string;
   cost: number;
+  starCost?: number;
   active: boolean;
 }
 
@@ -186,6 +204,7 @@ export interface Habit {
   title: string;
   emoji: string;
   puan: number;
+  dailyTarget?: number;
   active: boolean;
 }
 
@@ -196,6 +215,7 @@ export interface Redemption {
   title: string;
   emoji: string;
   cost: number;
+  starCost?: number;
   status: 'requested' | 'approved' | 'rejected';
   createdAt: string;
   decidedAt: string | null;

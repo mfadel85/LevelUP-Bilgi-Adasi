@@ -1,6 +1,7 @@
 import type {
   AvatarConfig,
   BadgeDef,
+  Book,
   ExamReward,
   ExamSubmission,
   ExamSummary,
@@ -41,6 +42,8 @@ export interface ProfileState {
   history: ExamSummary[];
   mistakeCount: number;
   completedHabitsToday: string[];
+  habitProgressToday?: Record<string, number>;
+  books?: Book[];
 }
 
 const TOKEN_KEY = 'bilgi_ormani_parent_token';
@@ -74,10 +77,10 @@ async function req<T>(url: string, init: RequestInit = {}, auth = false): Promis
 export const api = {
   bootstrap: () => req<BootstrapData>('/api/bootstrap'),
   profileState: (id: string) => req<ProfileState>(`/api/profiles/${id}`),
-  nextQuestion: (profileId: string, skill: string, level?: number, seenIds: string[] = []) =>
+  nextQuestion: (profileId: string, skill: string, level?: number, seenIds: string[] = [], readMode?: 'normal' | 'long') =>
     req<{ question: Question; level: number }>('/api/exam/next', {
       method: 'POST',
-      body: JSON.stringify({ profileId, skill, level, seenIds }),
+      body: JSON.stringify({ profileId, skill, level, seenIds, readMode }),
     }),
   submitExam: (sub: ExamSubmission) =>
     req<ExamReward>('/api/exam/submit', { method: 'POST', body: JSON.stringify(sub) }),
@@ -85,6 +88,30 @@ export const api = {
     req<ProfileState>('/api/shop/buy', { method: 'POST', body: JSON.stringify({ profileId, itemId }) }),
   saveAvatar: (profileId: string, avatar: AvatarConfig) =>
     req<{ ok: boolean }>(`/api/profiles/${profileId}/avatar`, { method: 'PUT', body: JSON.stringify({ avatar }) }),
+  uploadShirtImage: (profileId: string, dataUrl: string) =>
+    req<{ imageUrl: string }>(`/api/profiles/${profileId}/shirt`, { method: 'POST', body: JSON.stringify({ dataUrl }) }),
+  savePlaceDecoration: (profileId: string, data: { placeThemeSticker?: string | null; placedStickers?: string[] }) =>
+    req<ProfileState>(`/api/profiles/${profileId}/place`, { method: 'POST', body: JSON.stringify(data) }),
+  addBook: (profileId: string, title: string, totalPages: number, emoji?: string) =>
+    req<{ state: ProfileState; bookId: string }>('/api/books', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, title, totalPages, emoji }),
+    }),
+  readBookPages: (bookId: string, profileId: string, pages: number) =>
+    req<{ state: ProfileState; awardedPuan: number; pagesRead: number; finishedBook: boolean }>(`/api/books/${bookId}/read`, {
+      method: 'POST',
+      body: JSON.stringify({ profileId, pages }),
+    }),
+  restartBook: (bookId: string, profileId: string) =>
+    req<{ state: ProfileState }>(`/api/books/${bookId}/restart`, {
+      method: 'POST',
+      body: JSON.stringify({ profileId }),
+    }),
+  deleteBook: (bookId: string, profileId: string) =>
+    req<{ state: ProfileState }>(`/api/books/${bookId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ profileId }),
+    }),
   requestPrize: (profileId: string, prizeId: string) =>
     req<ProfileState>('/api/prizes/request', { method: 'POST', body: JSON.stringify({ profileId, prizeId }) }),
   mistakes: (profileId: string) =>
@@ -126,7 +153,7 @@ export const api = {
   },
   exportQuestions: () => req<{ version: number; questions: Question[] }>('/api/parent/export', {}, true),
   listPrizes: () => req<Prize[]>('/api/parent/prizes', {}, true),
-  savePrize: (p: Partial<Prize> & { title: string; cost: number }) =>
+  savePrize: (p: Partial<Prize> & { title: string; cost: number; starCost?: number }) =>
     req<{ id: string }>('/api/parent/prizes', { method: 'POST', body: JSON.stringify(p) }, true),
   listRedemptions: () => req<(Redemption & { profileName: string })[]>('/api/parent/redemptions', {}, true),
   decideRedemption: (id: string, decision: 'approved' | 'rejected') =>
@@ -171,13 +198,15 @@ export const api = {
     return req<{ ok: boolean }>('/api/parent/restore', { method: 'POST', body: fd }, true);
   },
   completeHabit: (profileId: string, habitId: string) =>
-    req<{ state: ProfileState; awardedPuan: number }>('/api/habits/complete', {
+    req<{ state: ProfileState; awardedPuan: number; awardedStars?: number }>('/api/habits/complete', {
       method: 'POST',
       body: JSON.stringify({ profileId, habitId }),
     }),
   listHabits: () => req<Habit[]>('/api/parent/habits', {}, true),
   saveHabit: (h: Partial<Habit> & { title: string; puan: number }) =>
     req<{ id: string }>('/api/parent/habits', { method: 'POST', body: JSON.stringify(h) }, true),
+  deleteHabit: (id: string) =>
+    req<{ ok: boolean }>(`/api/parent/habits/${id}`, { method: 'DELETE' }, true),
 };
 
 export function mediaUrl(relOrUrl?: string): string | undefined {

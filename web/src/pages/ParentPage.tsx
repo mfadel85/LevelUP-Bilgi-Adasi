@@ -29,10 +29,13 @@ export function ParentPage() {
   const [prizeTitle, setPrizeTitle] = useState('');
   const [prizeEmoji, setPrizeEmoji] = useState('🎁');
   const [prizeCost, setPrizeCost] = useState(300);
+  const [prizeStarCost, setPrizeStarCost] = useState(0);
   const [habits, setHabits] = useState<Habit[]>([]);
+  const [editingHabitId, setEditingHabitId] = useState<string | null>(null);
   const [habitTitle, setHabitTitle] = useState('');
   const [habitEmoji, setHabitEmoji] = useState('✨');
-  const [habitPuan, setHabitPuan] = useState(20);
+  const [habitPuan, setHabitPuan] = useState(100);
+  const [habitDailyTarget, setHabitDailyTarget] = useState(1);
 
   // Password, Add Child & Family Goal state
   const [newPw, setNewPw] = useState('');
@@ -162,8 +165,9 @@ export function ParentPage() {
   async function addPrize(e: React.FormEvent) {
     e.preventDefault();
     if (!prizeTitle.trim()) return;
-    await api.savePrize({ title: prizeTitle.trim(), emoji: prizeEmoji || '🎁', cost: prizeCost, active: true });
+    await api.savePrize({ title: prizeTitle.trim(), emoji: prizeEmoji || '🎁', cost: prizeCost, starCost: prizeStarCost, active: true });
     setPrizeTitle('');
+    setPrizeStarCost(0);
     setPrizes(await api.listPrizes());
     await init();
   }
@@ -529,7 +533,11 @@ export function ParentPage() {
                   .filter((r) => r.status === 'requested')
                   .map((r) => (
                     <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold">
-                      <span>{r.profileName}: {r.emoji} {r.title} ({r.cost} 🪙)</span>
+                      <span>
+                        {r.profileName}: {r.emoji} {r.title} (
+                        {[r.cost > 0 ? `${r.cost} 🪙` : '', (r.starCost ?? 0) > 0 ? `${r.starCost} ⭐` : ''].filter(Boolean).join(' + ')}
+                        )
+                      </span>
                       <div className="flex gap-2">
                         <button onClick={() => decide(r.id, 'approved')} className="kid-btn px-3 py-1.5 bg-emerald-500 text-white text-xs">Onayla ✓</button>
                         <button onClick={() => decide(r.id, 'rejected')} className="kid-btn px-3 py-1.5 bg-rose-500 text-white text-xs">Reddet ✗</button>
@@ -542,14 +550,25 @@ export function ParentPage() {
             <form onSubmit={addPrize} className="kid-card p-5 flex flex-wrap items-center gap-3">
               <input value={prizeEmoji} onChange={(e) => setPrizeEmoji(e.target.value)} className="w-14 text-center px-2 py-2 rounded-xl border border-slate-300" />
               <input value={prizeTitle} onChange={(e) => setPrizeTitle(e.target.value)} placeholder="Yeni ödül adı (ör: Bisiklet turu)" className="flex-1 min-w-44 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-              <input type="number" value={prizeCost} onChange={(e) => setPrizeCost(Number(e.target.value))} className="w-24 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+              <div className="flex items-center gap-1">
+                <span className="text-sm">🪙</span>
+                <input type="number" min={0} value={prizeCost} onChange={(e) => setPrizeCost(Math.max(0, Number(e.target.value)))} title="Altın maliyeti" className="w-20 px-2.5 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="text-sm">⭐</span>
+                <input type="number" min={0} value={prizeStarCost} onChange={(e) => setPrizeStarCost(Math.max(0, Number(e.target.value)))} title="Yıldız maliyeti" className="w-20 px-2.5 py-2 rounded-xl border border-slate-300 text-sm" />
+              </div>
               <button type="submit" className="kid-btn px-4 py-2 bg-emerald-600 text-white text-sm">Ödül Ekle</button>
             </form>
 
             <div className="kid-card p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {prizes.map((p) => (
                 <div key={p.id} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold">
-                  <span>{p.emoji} {p.title} ({p.cost} 🪙)</span>
+                  <span>
+                    {p.emoji} {p.title} (
+                    {[p.cost > 0 ? `${p.cost} 🪙` : '', (p.starCost ?? 0) > 0 ? `${p.starCost} ⭐` : ''].filter(Boolean).join(' + ')}
+                    )
+                  </span>
                   <button
                     onClick={async () => {
                       await api.savePrize({ ...p, active: !p.active });
@@ -570,8 +589,20 @@ export function ParentPage() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!habitTitle.trim()) return;
-                  await api.saveHabit({ title: habitTitle.trim(), emoji: habitEmoji || '✨', puan: habitPuan, active: true });
+                  const existing = editingHabitId ? habits.find((x) => x.id === editingHabitId) : undefined;
+                  await api.saveHabit({
+                    id: editingHabitId ?? undefined,
+                    title: habitTitle.trim(),
+                    emoji: habitEmoji || '✨',
+                    puan: habitPuan,
+                    dailyTarget: habitDailyTarget,
+                    active: existing ? existing.active : true,
+                  });
+                  setEditingHabitId(null);
                   setHabitTitle('');
+                  setHabitEmoji('✨');
+                  setHabitPuan(100);
+                  setHabitDailyTarget(1);
                   setHabits(await api.listHabits());
                   await init();
                 }}
@@ -579,23 +610,69 @@ export function ParentPage() {
               >
                 <input value={habitEmoji} onChange={(e) => setHabitEmoji(e.target.value)} className="w-12 text-center px-2 py-2 rounded-xl border border-slate-300" />
                 <input value={habitTitle} onChange={(e) => setHabitTitle(e.target.value)} placeholder="Yeni alışkanlık (ör: Odamı topladım)" className="flex-1 min-w-44 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-                <input type="number" value={habitPuan} onChange={(e) => setHabitPuan(Number(e.target.value))} className="w-20 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-                <button type="submit" className="kid-btn px-4 py-2 bg-teal-600 text-white text-sm">Ekle</button>
+                <input type="number" min={5} value={habitPuan} onChange={(e) => setHabitPuan(Number(e.target.value))} title="Puan" className="w-20 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                <input type="number" min={1} max={10} value={habitDailyTarget} onChange={(e) => setHabitDailyTarget(Math.max(1, Number(e.target.value)))} title="Günlük tekrar" className="w-16 px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                <button type="submit" className="kid-btn px-4 py-2 bg-teal-600 text-white text-sm">
+                  {editingHabitId ? 'Kaydet' : 'Ekle'}
+                </button>
+                {editingHabitId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingHabitId(null);
+                      setHabitTitle('');
+                      setHabitEmoji('✨');
+                      setHabitPuan(100);
+                      setHabitDailyTarget(1);
+                    }}
+                    className="kid-btn px-3 py-2 bg-slate-200 text-slate-700 text-sm"
+                  >
+                    İptal
+                  </button>
+                )}
               </form>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {habits.map((h) => (
-                  <div key={h.id} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold">
-                    <span>{h.emoji} {h.title} (+{h.puan} 🪙)</span>
-                    <button
-                      onClick={async () => {
-                        await api.saveHabit({ ...h, active: !h.active });
-                        setHabits(await api.listHabits());
-                        await init();
-                      }}
-                      className={`px-3 py-1 rounded-full text-xs ${h.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}`}
-                    >
-                      {h.active ? 'Aktif' : 'Pasif'}
-                    </button>
+                  <div key={h.id} className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold">
+                    <span className="truncate">
+                      {h.emoji} {h.title} (+{h.puan} ⭐{(h.dailyTarget ?? 1) > 1 ? ` • ${h.dailyTarget}x/gün` : ''})
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => {
+                          setEditingHabitId(h.id);
+                          setHabitTitle(h.title);
+                          setHabitEmoji(h.emoji);
+                          setHabitPuan(h.puan);
+                          setHabitDailyTarget(h.dailyTarget ?? 1);
+                        }}
+                        className="px-2.5 py-1 rounded-full text-xs bg-sky-100 text-sky-700 hover:bg-sky-200"
+                      >
+                        Düzenle
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await api.saveHabit({ ...h, active: !h.active });
+                          setHabits(await api.listHabits());
+                          await init();
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-xs ${h.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}`}
+                      >
+                        {h.active ? 'Aktif' : 'Pasif'}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await api.deleteHabit(h.id);
+                          if (editingHabitId === h.id) setEditingHabitId(null);
+                          setHabits(await api.listHabits());
+                          await init();
+                        }}
+                        className="px-2 py-1 rounded-full text-xs bg-rose-100 text-rose-700 hover:bg-rose-200"
+                        title="Sil"
+                      >
+                        🗑️
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

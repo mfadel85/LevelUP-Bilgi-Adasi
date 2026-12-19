@@ -18,6 +18,7 @@ export const STICKER_PAGES: Record<StickerPage, { title: string; bg: string }> =
 
 export const STICKERS: StickerDef[] = [
   // Animals
+  { id: 'st_rabbit', page: 'animals', name: 'Zıpzıp Tavşan', emoji: '🐰', rarity: 'common' },
   { id: 'st_cat', page: 'animals', name: 'Pamuk Kedi', emoji: '🐱', rarity: 'common' },
   { id: 'st_dog', page: 'animals', name: 'Neşeli Köpek', emoji: '🐶', rarity: 'common' },
   { id: 'st_fox', page: 'animals', name: 'Kurnaz Tilki', emoji: '🦊', rarity: 'common' },
@@ -46,6 +47,83 @@ export const STICKERS: StickerDef[] = [
   { id: 'st_dolphin', page: 'sea', name: 'Yunus', emoji: '🐬', rarity: 'rare' },
   { id: 'st_whale', page: 'sea', name: 'Mavi Balina', emoji: '🐳', rarity: 'epic' },
 ];
+
+export interface StickerTheme {
+  id: string;
+  title: string;
+  emoji: string;
+  bgGradient: string;
+  bannerBg: string;
+  decorEmojis: string[];
+}
+
+const CUSTOM_THEMES: Record<string, { bgGradient: string; bannerBg: string; decorEmojis: string[] }> = {
+  st_rabbit: {
+    bgGradient: 'linear-gradient(180deg, rgba(254,226,226,0.72) 0%, rgba(252,231,243,0.78) 50%, rgba(220,252,231,0.82) 100%)',
+    bannerBg: 'bg-pink-100/90 border-pink-300 text-pink-900',
+    decorEmojis: ['🐰', '🥕', '🌸'],
+  },
+  st_cat: {
+    bgGradient: 'linear-gradient(180deg, rgba(255,237,213,0.75) 0%, rgba(254,243,199,0.82) 100%)',
+    bannerBg: 'bg-amber-100/90 border-amber-300 text-amber-900',
+    decorEmojis: ['🐱', '🧶', '🐾'],
+  },
+  st_unicorn: {
+    bgGradient: 'linear-gradient(135deg, rgba(251,207,232,0.75) 0%, rgba(221,214,254,0.78) 50%, rgba(186,230,253,0.8) 100%)',
+    bannerBg: 'bg-fuchsia-100/90 border-fuchsia-300 text-fuchsia-900',
+    decorEmojis: ['🦄', '🌈', '✨'],
+  },
+  st_rocket: {
+    bgGradient: 'linear-gradient(180deg, rgba(49,46,129,0.65) 0%, rgba(109,40,217,0.55) 100%)',
+    bannerBg: 'bg-indigo-100/90 border-indigo-300 text-indigo-900',
+    decorEmojis: ['🚀', '⭐', '🪐'],
+  },
+  st_whale: {
+    bgGradient: 'linear-gradient(180deg, rgba(186,230,253,0.75) 0%, rgba(103,232,249,0.78) 100%)',
+    bannerBg: 'bg-cyan-100/90 border-cyan-300 text-cyan-900',
+    decorEmojis: ['🐳', '🌊', '🐚'],
+  },
+};
+
+const PAGE_THEME_DEFAULTS: Record<StickerPage, { bgGradient: string; bannerBg: string; decorEmojis: string[] }> = {
+  animals: {
+    bgGradient: 'linear-gradient(180deg, rgba(209,250,229,0.72) 0%, rgba(254,249,195,0.78) 100%)',
+    bannerBg: 'bg-emerald-100/90 border-emerald-300 text-emerald-900',
+    decorEmojis: ['🌿', '🌸', '🐾'],
+  },
+  space: {
+    bgGradient: 'linear-gradient(180deg, rgba(67,56,202,0.58) 0%, rgba(124,58,237,0.48) 100%)',
+    bannerBg: 'bg-violet-100/90 border-violet-300 text-violet-900',
+    decorEmojis: ['⭐', '🌙', '✨'],
+  },
+  food: {
+    bgGradient: 'linear-gradient(180deg, rgba(254,215,170,0.74) 0%, rgba(251,207,232,0.78) 100%)',
+    bannerBg: 'bg-rose-100/90 border-rose-300 text-rose-900',
+    decorEmojis: ['🍓', '🧁', '✨'],
+  },
+  sea: {
+    bgGradient: 'linear-gradient(180deg, rgba(186,230,253,0.78) 0%, rgba(165,243,252,0.82) 100%)',
+    bannerBg: 'bg-sky-100/90 border-sky-300 text-sky-900',
+    decorEmojis: ['🌊', '🐚', '🫧'],
+  },
+};
+
+export function getStickerTheme(stickerId?: string | null): StickerTheme | null {
+  if (!stickerId) return null;
+  const st = STICKERS.find((s) => s.id === stickerId);
+  if (!st) return null;
+  const custom = CUSTOM_THEMES[st.id];
+  const fallback = PAGE_THEME_DEFAULTS[st.page];
+  const decorEmojis = custom ? custom.decorEmojis : [st.emoji, ...fallback.decorEmojis.slice(0, 2)];
+  return {
+    id: st.id,
+    title: `${st.name} Teması`,
+    emoji: st.emoji,
+    bgGradient: custom?.bgGradient ?? fallback.bgGradient,
+    bannerBg: custom?.bannerBg ?? fallback.bannerBg,
+    decorEmojis,
+  };
+}
 
 export function drawStickerPack(count = 2): StickerDef[] {
   const out: StickerDef[] = [];

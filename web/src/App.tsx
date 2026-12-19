@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AlbumPage } from './pages/AlbumPage.tsx';
 import { AvatarShopPage } from './pages/AvatarShopPage.tsx';
 import { BadgesPage } from './pages/BadgesPage.tsx';
+import { BooksPage } from './pages/BooksPage.tsx';
 import { ExamPage } from './pages/ExamPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { IslandPage } from './pages/IslandPage.tsx';
@@ -31,6 +32,7 @@ export function App() {
         <Route path="/results" element={<ResultsPage />} />
         <Route path="/avatar" element={<AvatarShopPage />} />
         <Route path="/album" element={<AlbumPage />} />
+        <Route path="/books" element={<BooksPage />} />
         <Route path="/badges" element={<BadgesPage />} />
         <Route path="/prizes" element={<PrizesPage />} />
         <Route path="/history" element={<HistoryPage />} />

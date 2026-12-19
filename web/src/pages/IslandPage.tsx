@@ -17,6 +17,7 @@ export function IslandPage() {
   const skills = profile && subject ? skillsFor(profile.grade, subject) : [];
 
   const [selectedTopic, setSelectedTopic] = useState<string>(skills[0]?.id ?? '');
+  const [readMode, setReadMode] = useState<'normal' | 'long'>('normal');
   const [count, setCount] = useState<number>(profile?.settings.lockedCount ?? 10);
   const [timed, setTimed] = useState<boolean>(
     profile?.settings.lockedTimer !== null && profile?.settings.lockedTimer !== undefined
@@ -40,7 +41,15 @@ export function IslandPage() {
   function startExam() {
     if (!selectedTopic) return;
     playClick();
-    nav('/exam', { state: { topicId: selectedTopic, subject: subj!.id, count, timed } });
+    nav('/exam', {
+      state: {
+        topicId: selectedTopic,
+        subject: subj!.id,
+        count,
+        timed,
+        readMode: selectedTopic === 't1.read' ? readMode : undefined,
+      },
+    });
   }
 
   return (
@@ -151,6 +160,30 @@ export function IslandPage() {
               </div>
             </div>
           </div>
+
+          {selectedTopic === 't1.read' && (
+            <div>
+              <div className="text-sm font-black text-slate-600 mb-2">Okuma Modu</div>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  onClick={() => { playClick(); setReadMode('normal'); }}
+                  className={`kid-btn flex-1 min-w-44 py-3 px-4 text-base ${
+                    readMode === 'normal' ? 'bg-sky-500 text-white shadow-[0_4px_0_#0369a1]' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  📖 Normal Cümleler (≤ 7 kelime)
+                </button>
+                <button
+                  onClick={() => { playClick(); setReadMode('long'); }}
+                  className={`kid-btn flex-1 min-w-44 py-3 px-4 text-base ${
+                    readMode === 'long' ? 'bg-violet-500 text-white shadow-[0_4px_0_#5b21b6]' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  📜 Uzun Cümleler (&gt; 7 kelime)
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             onClick={startExam}

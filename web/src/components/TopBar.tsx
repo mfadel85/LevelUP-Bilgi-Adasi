@@ -71,9 +71,15 @@ export function TopBar({ backTo, title }: Props) {
               </div>
             )}
             {profile && (
-              <div className="flex items-center gap-1.5 bg-amber-100 border-2 border-amber-300 px-3 py-1.5 rounded-2xl font-black text-amber-900 text-sm md:text-base">
-                <span>🪙</span>
-                <span>{profile.puan}</span>
+              <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 bg-amber-100 border-2 border-amber-300 px-2.5 py-1.5 rounded-2xl font-black text-amber-900 text-sm md:text-base" title="Sınav & Okuma Altını">
+                  <span>🪙</span>
+                  <span>{profile.puan}</span>
+                </div>
+                <div className="flex items-center gap-1 bg-violet-100 border-2 border-violet-300 px-2.5 py-1.5 rounded-2xl font-black text-violet-900 text-sm md:text-base" title="Alışkanlık Yıldızı">
+                  <span>⭐</span>
+                  <span>{profile.habitStars ?? 0}</span>
+                </div>
               </div>
             )}
 
