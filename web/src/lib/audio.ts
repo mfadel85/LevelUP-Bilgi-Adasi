@@ -1,4 +1,15 @@
-// Web Audio synthesized sound effects + gentle background music + Turkish TTS
+// Web Audio synthesized sound effects + gentle background music + Turkish TTS (native on Capacitor)
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
+
+const isNative = () => {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+};
 
 let ctx: AudioContext | null = null;
 let muted = false;
@@ -46,12 +57,14 @@ function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.
 
 export function playClick() {
   tone(520, 0.06, 'triangle', 0.08);
+  if (isNative()) Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
 }
 
 export function playCorrect() {
   tone(523.25, 0.12, 'triangle', 0.16, 0);
   tone(659.25, 0.12, 'triangle', 0.16, 0.08);
   tone(783.99, 0.22, 'triangle', 0.18, 0.16);
+  if (isNative()) Haptics.notification({ type: NotificationType.Success }).catch(() => {});
 }
 
 export function playAlmost() {
@@ -62,16 +75,23 @@ export function playAlmost() {
 export function playWrong() {
   tone(330, 0.16, 'sine', 0.11, 0);
   tone(261.63, 0.24, 'sine', 0.11, 0.12);
+  if (isNative()) Haptics.notification({ type: NotificationType.Warning }).catch(() => {});
 }
 
 export function playLevelUp() {
   const notes = [523.25, 659.25, 783.99, 1046.5];
   notes.forEach((n, i) => tone(n, 0.22, 'triangle', 0.16, i * 0.09));
+  if (isNative()) Haptics.notification({ type: NotificationType.Success }).catch(() => {});
 }
 
 export function playCheer() {
   const notes = [587.33, 739.99, 880, 1174.66];
   notes.forEach((n, i) => tone(n, 0.18, 'sine', 0.14, i * 0.08));
+  if (isNative()) Haptics.notification({ type: NotificationType.Success }).catch(() => {});
+}
+
+export function playGentleBeep() {
+  tone(660, 0.09, 'sine', 0.055);
 }
 
 // Soft lullaby-like background melody loop
@@ -99,6 +119,18 @@ export function stopMusic() {
 }
 
 export function speakTr(text: string) {
+  if (muted) return;
+  if (isNative()) {
+    TextToSpeech.stop().catch(() => {});
+    TextToSpeech.speak({
+      text,
+      lang: 'tr-TR',
+      rate: 0.92,
+      pitch: 1.0,
+      volume: 1.0,
+    }).catch(() => {});
+    return;
+  }
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
@@ -115,6 +147,10 @@ export function speakTr(text: string) {
 }
 
 export function stopSpeaking() {
+  if (isNative()) {
+    TextToSpeech.stop().catch(() => {});
+    return;
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }

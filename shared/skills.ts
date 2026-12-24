@@ -33,14 +33,14 @@ export const SUBJECTS: SubjectDef[] = [
 
 export const SKILLS: SkillDef[] = [
   {
-    id: 'm1.add', subject: 'math', grade: 1, name: 'Toplama (1-20)', short: 'Toplama', emoji: '➕', source: 'generator',
-    description: '20\'ye kadar toplama işlemleri',
-    levels: ['10\'a kadar, resimli', '10\'a kadar', '20\'ye kadar, onluk geçmeden', '20\'ye kadar, onluk geçerek', 'Eksik sayı ve problemler'],
+    id: 'm1.add', subject: 'math', grade: 1, name: 'Toplama (10-20)', short: 'Toplama', emoji: '➕', source: 'generator',
+    description: '10 ile 20 arası toplama işlemleri',
+    levels: ['10-14 arası, resimli', '10-16 arası', '20\'ye kadar, onluk geçmeden', '20\'ye kadar, onluk geçerek', 'Eksik sayı ve problemler'],
   },
   {
-    id: 'm1.sub', subject: 'math', grade: 1, name: 'Çıkarma (1-20)', short: 'Çıkarma', emoji: '➖', source: 'generator',
-    description: '20\'ye kadar çıkarma işlemleri',
-    levels: ['10\'a kadar, resimli', '10\'a kadar', '20\'ye kadar, onluk bozmadan', '20\'ye kadar, onluk bozarak', 'Eksik sayı ve problemler'],
+    id: 'm1.sub', subject: 'math', grade: 1, name: 'Çıkarma (10-20)', short: 'Çıkarma', emoji: '➖', source: 'generator',
+    description: '10 ile 20 arası sayılardan çıkarma işlemleri',
+    levels: ['10-14 arası, resimli', '10-16 arası', '20\'ye kadar, onluk bozmadan', '20\'ye kadar, onluk bozarak', 'Eksik sayı ve problemler'],
   },
   {
     id: 't1.object', subject: 'turkce', grade: 1, name: 'Resimdeki Nesneyi Yaz', short: 'Nesneyi Yaz', emoji: '✏️', source: 'bank',

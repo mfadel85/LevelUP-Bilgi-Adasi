@@ -36,6 +36,20 @@ export function PrizesPage() {
     }
   }
 
+  async function cancelRedemption(redemptionId: string) {
+    setBusy(redemptionId);
+    setMsg(null);
+    try {
+      const next = await api.cancelRedemption(redemptionId, profile.id);
+      setProfileState(next);
+      setMsg('İstek iptal edildi, puanların iade edildi! ↩️');
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-teal-50 to-sky-100 flex flex-col">
       <TopBar backTo="/map" title="Ödüllerim" />
@@ -86,17 +100,29 @@ export function PrizesPage() {
                     {[r.cost > 0 ? `${r.cost} 🪙` : '', (r.starCost ?? 0) > 0 ? `${r.starCost} ⭐` : ''].filter(Boolean).join(' + ')}
                     )
                   </span>
-                  <span
-                    className={`px-3 py-1 rounded-full text-xs font-black ${
-                      r.status === 'approved'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : r.status === 'rejected'
-                          ? 'bg-rose-100 text-rose-700'
-                          : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {r.status === 'approved' ? 'Onaylandı ✓' : r.status === 'rejected' ? 'İptal (Puan iade)' : 'Bekliyor ⏳'}
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-black ${
+                        r.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : r.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {r.status === 'approved' ? 'Onaylandı ✓' : r.status === 'rejected' ? 'İptal (Puan iade)' : 'Bekliyor ⏳'}
+                    </span>
+                    {r.status === 'requested' && (
+                      <button
+                        disabled={busy === r.id}
+                        onClick={() => cancelRedemption(r.id)}
+                        className="px-2.5 py-1 rounded-full text-xs font-black bg-rose-100 hover:bg-rose-200 text-rose-700 cursor-pointer"
+                        title="İsteği iptal et ve puanları geri al"
+                      >
+                        {busy === r.id ? '...' : 'İptal Et ✗'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

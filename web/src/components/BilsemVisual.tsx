@@ -1,4 +1,13 @@
-import type { BilsemGridData, Visual } from '../../../shared/types.ts';
+import { useId } from 'react';
+import type {
+  ArrowState,
+  BilsemGridData,
+  BilsemShapeFig,
+  BilsemShapeKey,
+  MiniTile,
+  TriGridData,
+  Visual,
+} from '../../../shared/types.ts';
 
 function GridSvg({ grid, boxSize = 108 }: { grid: BilsemGridData; boxSize?: number }) {
   const n = grid.size;
@@ -29,37 +38,356 @@ function GridSvg({ grid, boxSize = 108 }: { grid: BilsemGridData; boxSize?: numb
   );
 }
 
-function ShapeIcon({ shape, color, size = 34 }: { shape: string; color: string; size?: number }) {
+function ShapeIcon({
+  shape,
+  color,
+  size = 34,
+  hollow = false,
+  dot = false,
+  hole = false,
+  strokeWidth = 2.5,
+}: {
+  shape: string;
+  color: string;
+  size?: number;
+  hollow?: boolean;
+  dot?: boolean;
+  hole?: boolean;
+  strokeWidth?: number;
+}) {
   const half = size / 2;
+  const fill = hollow ? '#ffffff' : color;
+  const stroke = hollow ? color : '#334155';
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      {shape === 'circle' && <circle cx={half} cy={half} r={half - 3} fill={color} stroke="#334155" strokeWidth="2.5" />}
-      {shape === 'square' && <rect x="4" y="4" width={size - 8} height={size - 8} rx="3" fill={color} stroke="#334155" strokeWidth="2.5" />}
+      {shape === 'circle' && (
+        <circle cx={half} cy={half} r={half - 3} fill={fill} stroke={stroke} strokeWidth={strokeWidth} />
+      )}
+      {shape === 'square' && (
+        <rect x="4" y="4" width={size - 8} height={size - 8} rx="3" fill={fill} stroke={stroke} strokeWidth={strokeWidth} />
+      )}
       {shape === 'triangle' && (
-        <polygon points={`${half},3 ${size - 3},${size - 4} 3,${size - 4}`} fill={color} stroke="#334155" strokeWidth="2.5" strokeLinejoin="round" />
+        <polygon
+          points={`${half},3 ${size - 3},${size - 4} 3,${size - 4}`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
       )}
       {shape === 'diamond' && (
-        <polygon points={`${half},3 ${size - 3},${half} ${half},${size - 3} 3,${half}`} fill={color} stroke="#334155" strokeWidth="2.5" strokeLinejoin="round" />
+        <polygon
+          points={`${half},3 ${size - 3},${half} ${half},${size - 3} 3,${half}`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
       )}
       {shape === 'star' && (
         <polygon
-          points={`${half},2 ${half + 4},${half - 4} ${size - 2},${half - 4} ${half + 6},${half + 2} ${half + 9},${size - 3} ${half},${half + 6} ${half - 9},${size - 3} ${half - 6},${half + 2} 2,${half - 4} ${half - 4},${half - 4}`}
-          fill={color}
-          stroke="#334155"
-          strokeWidth="2"
+          points={`${half},2 ${half + size * 0.12},${half - size * 0.12} ${size - 2},${half - size * 0.12} ${half + size * 0.18},${half + size * 0.06} ${half + size * 0.26},${size - 3} ${half},${half + size * 0.18} ${half - size * 0.26},${size - 3} ${half - size * 0.18},${half + size * 0.06} 2,${half - size * 0.12} ${half - size * 0.12},${half - size * 0.12}`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={Math.max(1.8, strokeWidth - 0.5)}
           strokeLinejoin="round"
         />
       )}
       {shape === 'hex' && (
         <polygon
           points={`${half},3 ${size - 4},${half * 0.55} ${size - 4},${half * 1.45} ${half},${size - 3} 4,${half * 1.45} 4,${half * 0.55}`}
-          fill={color}
-          stroke="#334155"
-          strokeWidth="2.5"
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
           strokeLinejoin="round"
         />
       )}
+      {dot && <circle cx={half} cy={half + (shape === 'triangle' ? size * 0.12 : 0)} r={Math.max(3, size * 0.12)} fill="#0f172a" />}
+      {hole && (
+        <circle
+          cx={half}
+          cy={half + (shape === 'triangle' ? size * 0.12 : 0)}
+          r={Math.max(4, size * 0.16)}
+          fill="#ffffff"
+          stroke="#334155"
+          strokeWidth="1.8"
+        />
+      )}
     </svg>
+  );
+}
+
+function ShapeFigBox({ fig, boxSize = 84 }: { fig: BilsemShapeFig; boxSize?: number }) {
+  const iconSize = fig.size === 'sm' ? Math.round(boxSize * 0.36) : fig.size === 'lg' ? Math.round(boxSize * 0.62) : Math.round(boxSize * 0.5);
+  return (
+    <div
+      className="rounded-xl border-2 border-slate-300 bg-white flex items-center justify-center gap-1.5"
+      style={{ width: boxSize, height: boxSize }}
+    >
+      {Array.from({ length: fig.count }).map((_, i) => (
+        <ShapeIcon
+          key={i}
+          shape={fig.shape}
+          color={fig.color}
+          size={fig.count >= 3 ? Math.round(iconSize * 0.72) : iconSize}
+          hollow={fig.hollow}
+          dot={fig.dot}
+          hole={fig.hole}
+          strokeWidth={fig.hollow ? 3 : 2.2}
+        />
+      ))}
+    </div>
+  );
+}
+
+function NestedShapeIcon({
+  outer,
+  inner,
+  innerColor,
+  size = 44,
+}: {
+  outer: BilsemShapeKey;
+  inner: BilsemShapeKey;
+  innerColor: string;
+  size?: number;
+}) {
+  return (
+    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
+      <ShapeIcon shape={outer} color="#e2e8f0" size={size} strokeWidth={2.2} />
+      <div
+        className="absolute inset-0 flex items-center justify-center pointer-events-none"
+        style={{ paddingTop: outer === 'triangle' ? Math.round(size * 0.18) : 0 }}
+      >
+        <ShapeIcon shape={inner} color={innerColor} size={Math.round(size * 0.44)} strokeWidth={1.6} />
+      </div>
+    </div>
+  );
+}
+
+function MiniTileSvg({ tile, size = 34 }: { tile: MiniTile; size?: number }) {
+  const h = size / 2;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="border border-slate-400 bg-white shrink-0">
+      {tile.colors.map((col, idx) => {
+        const r = Math.floor(idx / 2);
+        const c = idx % 2;
+        return (
+          <g key={idx}>
+            <rect x={c * h} y={r * h} width={h} height={h} fill={col} stroke="#cbd5e1" strokeWidth="0.6" />
+            {tile.dotIdx === idx && (
+              <circle cx={c * h + h / 2} cy={r * h + h / 2} r={h * 0.25} fill="#0f172a" />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function ArrowBoxSvg({ state, boxSize = 72 }: { state: ArrowState; boxSize?: number }) {
+  const pad = Math.round(boxSize * 0.16);
+  const dotR = Math.max(4, Math.round(boxSize * 0.085));
+  const corners = [
+    [pad, pad],
+    [boxSize - pad, pad],
+    [boxSize - pad, boxSize - pad],
+    [pad, boxSize - pad],
+  ];
+  const [dx, dy] = corners[state.dotCorner];
+  const half = boxSize / 2;
+  return (
+    <svg width={boxSize} height={boxSize} viewBox={`0 0 ${boxSize} ${boxSize}`} className="rounded-xl border-2 border-slate-300 bg-white">
+      <g transform={`rotate(${state.deg} ${half} ${half})`}>
+        <polygon
+          points={`${half - 18},${half} ${half - 4},${half - 12} ${half - 4},${half - 5} ${half + 18},${half - 5} ${half + 18},${half + 5} ${half - 4},${half + 5} ${half - 4},${half + 12}`}
+          fill="#22c55e"
+          stroke="#14532d"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+      </g>
+      <circle cx={dx} cy={dy} r={dotR} fill="#0f172a" />
+    </svg>
+  );
+}
+
+function TriGridSvg({ grid, boxSize = 108 }: { grid: TriGridData; boxSize?: number }) {
+  const n = grid.size;
+  const cell = boxSize / n;
+  return (
+    <svg width={boxSize} height={boxSize} viewBox={`0 0 ${boxSize} ${boxSize}`} className="border-2 border-slate-700 bg-white rounded-lg">
+      {grid.cells.map((tc, idx) => {
+        const r = Math.floor(idx / n);
+        const c = idx % n;
+        const x = c * cell;
+        const y = r * cell;
+        return (
+          <g key={idx}>
+            <rect x={x} y={y} width={cell} height={cell} fill="#ffffff" stroke="#94a3b8" strokeWidth="1" />
+            {tc.mode === 'full' && (
+              <rect x={x} y={y} width={cell} height={cell} fill={tc.fill} stroke="#94a3b8" strokeWidth="1" />
+            )}
+            {tc.mode === 'tl' && (
+              <polygon points={`${x},${y} ${x + cell},${y} ${x},${y + cell}`} fill={tc.fill} />
+            )}
+            {tc.mode === 'tr' && (
+              <polygon points={`${x},${y} ${x + cell},${y} ${x + cell},${y + cell}`} fill={tc.fill} />
+            )}
+            {tc.mode === 'bl' && (
+              <polygon points={`${x},${y} ${x},${y + cell} ${x + cell},${y + cell}`} fill={tc.fill} />
+            )}
+            {tc.mode === 'br' && (
+              <polygon points={`${x + cell},${y} ${x + cell},${y + cell} ${x},${y + cell}`} fill={tc.fill} />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function HiddenCodeSvg({ code, seed }: { code: string; seed: number }) {
+  const letterColors = ['#f97316', '#9333ea', '#ef4444', '#0284c7', '#16a34a'];
+  const curveColors = ['#38bdf8', '#22c55e', '#facc15', '#fb7185', '#a855f7'];
+  const s = (n: number) => Math.abs(Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453) % 1;
+  const w = 320;
+  const h = 120;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full max-w-sm mx-auto rounded-2xl border-2 border-slate-300 bg-[#fefce8]">
+      {/* Translucent background circles */}
+      {[0, 1, 2, 3, 4].map((i) => (
+        <circle
+          key={`c${i}`}
+          cx={30 + s(i + 1) * (w - 60)}
+          cy={20 + s(i + 10) * (h - 40)}
+          r={12 + s(i + 20) * 18}
+          fill={curveColors[i % curveColors.length]}
+          opacity="0.2"
+        />
+      ))}
+      {/* Dot cluster decoration */}
+      <g fill="#60a5fa" opacity="0.4">
+        {[0, 1, 2, 3].map((r) =>
+          [0, 1, 2, 3, 4].map((c) => (
+            <circle key={`d${r}${c}`} cx={240 + c * 9} cy={78 + r * 8} r="2" />
+          )),
+        )}
+      </g>
+      {/* Bold slightly tilted hidden code letters */}
+      {[...code].map((ch, i) => {
+        const spacing = w / (code.length + 1);
+        const x = spacing * (i + 1);
+        const y = 78 + (s(i + 30) - 0.5) * 10;
+        const rot = (s(i + 40) - 0.5) * 26;
+        return (
+          <text
+            key={i}
+            x={x}
+            y={y}
+            textAnchor="middle"
+            fontSize="58"
+            fontWeight="900"
+            fontFamily="system-ui, sans-serif"
+            fill={letterColors[(i + seed) % letterColors.length]}
+            transform={`rotate(${rot} ${x} ${y})`}
+          >
+            {ch}
+          </text>
+        );
+      })}
+      {/* Wavy distracting ribbons over letters */}
+      {[0, 1, 2, 3].map((i) => {
+        const y0 = 25 + i * 22;
+        const y1 = 10 + s(i + 50) * 95;
+        const y2 = 10 + s(i + 60) * 95;
+        const y3 = 25 + ((i + 2) % 4) * 22;
+        return (
+          <path
+            key={`w${i}`}
+            d={`M -10 ${y0} Q 80 ${y1}, 160 ${y2} T 330 ${y3}`}
+            fill="none"
+            stroke={curveColors[(i + seed) % curveColors.length]}
+            strokeWidth={i % 2 === 0 ? 4 : 3}
+            opacity="0.65"
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function ScrambledStripsSvg({ label, order }: { label: string; order: number[] }) {
+  const uid = useId();
+  const fullW = 240;
+  const fullH = 156;
+  const stripW = fullW / 3;
+  const scene = (
+    <g>
+      {/* Sky */}
+      <rect x="0" y="0" width={fullW} height={fullH} fill="#fef9c3" />
+      {/* Sun */}
+      <circle cx="48" cy="40" r="24" fill="#f59e0b" />
+      <circle cx="48" cy="40" r="18" fill="#fde047" />
+      {/* Rainbow arcs */}
+      {[
+        { r: 108, col: '#ef4444' },
+        { r: 99, col: '#f97316' },
+        { r: 90, col: '#facc15' },
+        { r: 81, col: '#22c55e' },
+        { r: 72, col: '#3b82f6' },
+      ].map((arc) => (
+        <circle key={arc.col} cx="120" cy="148" r={arc.r} fill="none" stroke={arc.col} strokeWidth="9" />
+      ))}
+      {/* Rolling green hills */}
+      <ellipse cx="62" cy="148" rx="95" ry="42" fill="#84cc16" />
+      <ellipse cx="185" cy="150" rx="100" ry="44" fill="#4ade80" />
+      {/* Bold label spanning across all 3 strips */}
+      <text
+        x="120"
+        y="108"
+        textAnchor="middle"
+        fontSize="74"
+        fontWeight="900"
+        fontFamily="system-ui, sans-serif"
+        fill="#0f766e"
+        stroke="#ffffff"
+        strokeWidth="3"
+        paintOrder="stroke"
+        letterSpacing="8"
+      >
+        {label}
+      </text>
+    </g>
+  );
+
+  return (
+    <div className="flex items-start justify-center gap-2">
+      {order.map((sliceIdx, slotIdx) => {
+        const clipId = `strip-${uid}-${slotIdx}`;
+        const sx = sliceIdx * stripW;
+        return (
+          <div key={slotIdx} className="flex flex-col items-center">
+            <div className="w-[82px] bg-rose-600 text-white text-xs font-black text-center py-0.5 rounded-t-lg">
+              {slotIdx + 1}
+            </div>
+            <svg
+              width={82}
+              height={156}
+              viewBox={`${sx} 0 ${stripW} ${fullH}`}
+              className="border-2 border-slate-700 bg-white rounded-b-lg"
+            >
+              <defs>
+                <clipPath id={clipId}>
+                  <rect x={sx} y="0" width={stripW} height={fullH} />
+                </clipPath>
+              </defs>
+              <g clipPath={`url(#${clipId})`}>{scene}</g>
+            </svg>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -119,6 +447,42 @@ export function BilsemVisual({ visual }: { visual: Visual }) {
           </div>
           <span className="text-3xl font-black text-slate-600">=</span>
           <div className="w-24 h-24 rounded-xl border-3 border-dashed border-rose-400 flex items-center justify-center text-4xl font-black text-rose-500">?</div>
+        </div>
+      );
+
+    case 'b_xor':
+      return (
+        <div className="flex items-center justify-center gap-3 flex-wrap">
+          <div className="flex flex-col items-center gap-1">
+            <span className="text-xs font-black bg-violet-600 text-white px-2 py-0.5 rounded-full">1</span>
+            <GridSvg grid={visual.a} boxSize={96} />
+          </div>
+          <span className="text-3xl font-black text-violet-700" title="Ortak kareler silinir">⊖</span>
+          <div className="flex flex-col items-center gap-1">
+            <span className="text-xs font-black bg-violet-600 text-white px-2 py-0.5 rounded-full">2</span>
+            <GridSvg grid={visual.b} boxSize={96} />
+          </div>
+          <span className="text-3xl font-black text-slate-600">=</span>
+          <div className="w-24 h-24 rounded-xl border-3 border-dashed border-rose-400 flex items-center justify-center text-4xl font-black text-rose-500">?</div>
+        </div>
+      );
+
+    case 'b_analogy':
+      return (
+        <div className="flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
+          <div className="flex items-center gap-2 bg-sky-50 border-2 border-sky-200 rounded-2xl p-2.5">
+            <GridSvg grid={visual.a} boxSize={84} />
+            <span className="text-2xl font-black text-sky-600">→</span>
+            <GridSvg grid={visual.b} boxSize={84} />
+          </div>
+          <span className="text-2xl font-black text-slate-400">::</span>
+          <div className="flex items-center gap-2 bg-rose-50 border-2 border-rose-200 rounded-2xl p-2.5">
+            <GridSvg grid={visual.c} boxSize={84} />
+            <span className="text-2xl font-black text-rose-500">→</span>
+            <div className="w-[84px] h-[84px] rounded-xl border-2 border-dashed border-rose-400 bg-white flex items-center justify-center text-4xl font-black text-rose-500">
+              ?
+            </div>
+          </div>
         </div>
       );
 
@@ -215,6 +579,162 @@ export function BilsemVisual({ visual }: { visual: Visual }) {
           </div>
         </div>
       );
+
+    case 'b_hidden_code':
+      return <HiddenCodeSvg code={visual.code} seed={visual.seed} />;
+
+    case 'b_shape_fig':
+      return <ShapeFigBox fig={visual.fig} boxSize={84} />;
+
+    case 'b_shape_analogy':
+      return (
+        <div className="flex items-center justify-center gap-2 sm:gap-3 flex-wrap">
+          <div className="flex items-center gap-2 bg-sky-50 border-2 border-sky-200 rounded-2xl p-2.5">
+            <ShapeFigBox fig={visual.a} boxSize={82} />
+            <span className="text-2xl font-black text-amber-500">→</span>
+            <ShapeFigBox fig={visual.b} boxSize={82} />
+          </div>
+          <span className="text-2xl font-black text-slate-400">::</span>
+          <div className="flex items-center gap-2 bg-rose-50 border-2 border-rose-200 rounded-2xl p-2.5">
+            <ShapeFigBox fig={visual.c} boxSize={82} />
+            <span className="text-2xl font-black text-amber-500">→</span>
+            <div className="w-[82px] h-[82px] rounded-xl border-2 border-dashed border-rose-400 bg-white flex items-center justify-center text-4xl font-black text-rose-500">
+              ?
+            </div>
+          </div>
+        </div>
+      );
+
+    case 'b_seq_boxes':
+      return (
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          {visual.nums.map((n, i) => (
+            <div
+              key={i}
+              className="w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-sky-50 border-3 border-sky-400 flex items-center justify-center text-2xl font-black text-slate-800 shadow-sm"
+            >
+              {n}
+            </div>
+          ))}
+          <div className="w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-rose-50 border-3 border-dashed border-rose-400 flex items-center justify-center text-3xl font-black text-rose-500">
+            ?
+          </div>
+        </div>
+      );
+
+    case 'b_cross_table': {
+      const colCount = visual.colItems.length;
+      const clueSet = new Set(visual.clues.map((cl) => `${cl.r}:${cl.c}`));
+      return (
+        <div
+          className="inline-grid gap-1 bg-violet-100 p-2 rounded-2xl mx-auto border-2 border-violet-200"
+          style={{ gridTemplateColumns: `repeat(${colCount + 1}, 54px)` }}
+        >
+          <div className="w-[54px] h-[54px]" />
+          {visual.colItems.map((ci, cIdx) => (
+            <div key={`h${cIdx}`} className="w-[54px] h-[54px] rounded-xl bg-violet-200/80 flex items-center justify-center">
+              <ShapeIcon shape={ci.shape ?? 'circle'} color={ci.color} size={30} />
+            </div>
+          ))}
+          {visual.rowShapes.map((rs, rIdx) => (
+            <div key={`r${rIdx}`} className="contents">
+              <div className="w-[54px] h-[54px] rounded-xl bg-violet-200/80 flex items-center justify-center">
+                <ShapeIcon shape={rs} color="#cbd5e1" size={30} />
+              </div>
+              {visual.colItems.map((ci, cIdx) => {
+                const isTarget = visual.target.r === rIdx && visual.target.c === cIdx;
+                const isClue = clueSet.has(`${rIdx}:${cIdx}`);
+                return (
+                  <div
+                    key={`c${rIdx}_${cIdx}`}
+                    className={`w-[54px] h-[54px] rounded-xl flex items-center justify-center ${
+                      isTarget ? 'bg-rose-50 border-2 border-dashed border-rose-400' : 'bg-white'
+                    }`}
+                  >
+                    {isTarget ? (
+                      <span className="text-2xl font-black text-rose-500">?</span>
+                    ) : isClue ? (
+                      visual.variant === 'color' ? (
+                        <ShapeIcon shape={rs} color={ci.color} size={32} />
+                      ) : (
+                        <NestedShapeIcon outer={rs} inner={ci.shape ?? 'circle'} innerColor={ci.color} size={40} />
+                      )
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    case 'b_solid_icon':
+      return <ShapeIcon shape={visual.shape} color={visual.color} size={48} />;
+
+    case 'b_nest_icon':
+      return <NestedShapeIcon outer={visual.outer} inner={visual.inner} innerColor={visual.innerColor} size={56} />;
+
+    case 'b_count_tiles':
+      return (
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex items-center gap-2 bg-amber-50 border-2 border-amber-300 rounded-2xl px-4 py-2">
+            <span className="text-sm font-black text-amber-900">Örnek:</span>
+            <MiniTileSvg tile={visual.sample} size={42} />
+          </div>
+          <div className="inline-flex flex-col gap-1.5 bg-slate-100 p-3 rounded-2xl border-2 border-slate-200">
+            {visual.grid.map((row, rIdx) => (
+              <div key={rIdx} className="flex gap-1.5">
+                {row.map((tile, cIdx) => (
+                  <MiniTileSvg key={cIdx} tile={tile} size={36} />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+
+    case 'b_arrow_seq':
+      return (
+        <div className="flex items-center justify-center gap-2 flex-wrap">
+          {visual.items.map((st, i) => (
+            <ArrowBoxSvg key={i} state={st} boxSize={70} />
+          ))}
+          <div className="w-[70px] h-[70px] rounded-xl border-2 border-dashed border-rose-400 bg-rose-50 flex items-center justify-center text-3xl font-black text-rose-500">
+            ?
+          </div>
+        </div>
+      );
+
+    case 'b_arrow_box':
+      return <ArrowBoxSvg state={visual.state} boxSize={74} />;
+
+    case 'b_tri_grid':
+      return (
+        <div className="flex justify-center">
+          <TriGridSvg grid={visual.grid} boxSize={visual.boxSize ?? 114} />
+        </div>
+      );
+
+    case 'b_strips':
+      return <ScrambledStripsSvg label={visual.label} order={visual.order} />;
+
+    case 'b_square_grid': {
+      const cell = 52;
+      const w = visual.cols * cell + 8;
+      const h = visual.rows * cell + 8;
+      return (
+        <svg viewBox={`0 0 ${w} ${h}`} className="mx-auto max-w-xs w-full">
+          <rect x="4" y="4" width={visual.cols * cell} height={visual.rows * cell} fill="#fef9c3" stroke="#1e293b" strokeWidth="3" />
+          {Array.from({ length: visual.rows - 1 }).map((_, r) => (
+            <line key={`hr${r}`} x1="4" y1={4 + (r + 1) * cell} x2={4 + visual.cols * cell} y2={4 + (r + 1) * cell} stroke="#1e293b" strokeWidth="2.5" />
+          ))}
+          {Array.from({ length: visual.cols - 1 }).map((_, c) => (
+            <line key={`vc${c}`} x1={4 + (c + 1) * cell} y1="4" x2={4 + (c + 1) * cell} y2={4 + visual.rows * cell} stroke="#1e293b" strokeWidth="2.5" />
+          ))}
+        </svg>
+      );
+    }
 
     default:
       return null;

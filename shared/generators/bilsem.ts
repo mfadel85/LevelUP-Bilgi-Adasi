@@ -1,4 +1,16 @@
 import type { BilsemGridData, Choice, Level, Question } from '../types.ts';
+import {
+  genArrowSeq,
+  genCountTiles,
+  genCrossTable,
+  genHiddenCode,
+  genScrambledStrips,
+  genSeqBoxes,
+  genShapeAnalogy,
+  genSquareGridCount,
+  genSubPatternMatch,
+  genTriGridMatch,
+} from './bilsem_samples.ts';
 import { genId, numberChoices, pick, randInt, shuffle, type Rng } from './util.ts';
 
 const PALETTE = ['#fbbf24', '#38bdf8', '#a855f7', '#34d399', '#fb7185'];
@@ -10,11 +22,16 @@ function gridKey(g: BilsemGridData): string {
   return `${g.size}|${g.cells.map((c) => c ?? '_').join(',')}|${g.dot ?? ''}`;
 }
 
-function makeUniqueGridChoices(rng: Rng, correct: BilsemGridData, mutate: () => BilsemGridData): { choices: Choice[]; answer: number } {
+function makeUniqueGridChoices(
+  rng: Rng,
+  correct: BilsemGridData,
+  mutate: () => BilsemGridData,
+  count = 3,
+): { choices: Choice[]; answer: number } {
   const seen = new Set<string>([gridKey(correct)]);
   const list: BilsemGridData[] = [correct];
   let guard = 0;
-  while (list.length < 3 && guard++ < 100) {
+  while (list.length < count && guard++ < 150) {
     const d = mutate();
     const k = gridKey(d);
     if (!seen.has(k)) {
@@ -22,10 +39,10 @@ function makeUniqueGridChoices(rng: Rng, correct: BilsemGridData, mutate: () => 
       list.push(d);
     }
   }
-  while (list.length < 3) {
+  while (list.length < count) {
     const cells = [...correct.cells];
     const idx = list.length % cells.length;
-    cells[idx] = cells[idx] ? null : PALETTE[0];
+    cells[idx] = cells[idx] ? null : PALETTE[list.length % PALETTE.length];
     list.push({ ...correct, cells });
   }
   const shuffled = shuffle(rng, list);
@@ -373,5 +390,308 @@ export function genBilsemLogic(level: Level, rng: Rng): Question {
     visual: { kind: 'b_words', lines },
     choices, answer,
     explanation: `Satır satır dikkatle saydığımızda ${targetCount} tane "${w.target}" kelimesi vardır.`,
+  };
+}
+
+// =====================================================================
+// 4. BİLSEM Exam Mode (Kolay • Orta • Zor mix inspired by real PDFs)
+// =====================================================================
+
+function pickExamTier(rng: Rng): { tier: 'Kolay' | 'Orta' | 'Zor'; diff: Level; choiceCount: number } {
+  const r = rng();
+  if (r < 0.3) return { tier: 'Kolay', diff: 2, choiceCount: 4 };
+  if (r < 0.7) return { tier: 'Orta', diff: 3, choiceCount: 4 };
+  return { tier: 'Zor', diff: 5, choiceCount: 5 };
+}
+
+function rotateGrid(g: BilsemGridData, times: 1 | 2 | 3): BilsemGridData {
+  let cells = [...g.cells];
+  let dot = g.dot;
+  for (let i = 0; i < times; i++) {
+    cells = rotateCells90(cells, g.size);
+    if (dot !== undefined) dot = rotateIdx90(dot, g.size);
+  }
+  return { size: g.size, cells, dot };
+}
+
+function randomGrid(rng: Rng, size: 2 | 3, colorCount: number, withDot: boolean, density = 0.52): BilsemGridData {
+  const len = size * size;
+  const cols = shuffle(rng, [...PALETTE]).slice(0, colorCount);
+  const cells: (string | null)[] = Array.from({ length: len }, () => (rng() < density ? pick(rng, cols) : null));
+  if (cells.every((c) => !c)) cells[0] = cols[0];
+  if (cells.every((c) => c)) cells[len - 1] = null;
+  return { size, cells, dot: withDot ? randInt(rng, 0, len - 1) : undefined };
+}
+
+function genOddOneOut(base: { id: string; skill: string; grade: number; difficulty: Level; source: 'generator' }, tier: 'Kolay' | 'Orta' | 'Zor', choiceCount: number, rng: Rng): Question {
+  // All grids except one are rotations of the same 3x3 pattern (classic BİLSEM "Hangisi farklıdır?")
+  const baseGrid = randomGrid(rng, 3, tier === 'Kolay' ? 1 : 2, tier !== 'Kolay', 0.48);
+  const rotations: (1 | 2 | 3)[] = [1, 2, 3];
+  const validList: BilsemGridData[] = [baseGrid];
+  for (let i = 1; i < choiceCount - 1; i++) {
+    validList.push(rotateGrid(baseGrid, rotations[(i - 1) % 3]));
+  }
+  // Odd one: mirror or flip one cell so it can't match by rotation
+  const oddCells = mirrorCells(baseGrid.cells, 3);
+  const flipIdx = randInt(rng, 0, 8);
+  if (gridKey({ size: 3, cells: oddCells }) === gridKey(baseGrid)) {
+    oddCells[flipIdx] = oddCells[flipIdx] ? null : (baseGrid.cells.find(Boolean) ?? '#1e293b');
+  }
+  const oddDot = baseGrid.dot !== undefined ? (baseGrid.dot + 1) % 9 : undefined;
+  const oddGrid: BilsemGridData = { size: 3, cells: oddCells, dot: oddDot };
+
+  const all = shuffle(rng, [...validList, oddGrid]);
+  const answer = all.findIndex((g) => gridKey(g) === gridKey(oddGrid));
+  return {
+    ...base,
+    type: 'multiple_choice',
+    prompt: 'Aşağıdaki şekillerden hangisi diğerlerinden farklıdır? (Diğerleri birbirinin döndürülmüş halidir.)',
+    choices: all.map((grid) => ({ visual: { kind: 'b_grid', grid } })),
+    answer,
+    explanation: 'Diğer şekiller aynı desenin döndürülmüş halleridir; doğru seçenek döndürülerek elde edilemez.',
+    tags: [tier, 'exam'],
+  };
+}
+
+function genAnalogy(base: { id: string; skill: string; grade: number; difficulty: Level; source: 'generator' }, tier: 'Kolay' | 'Orta' | 'Zor', choiceCount: number, rng: Rng): Question {
+  const rules: ('mirror' | 'rot90' | 'rot180' | 'rot270' | 'neg')[] =
+    tier === 'Kolay' ? ['mirror', 'neg', 'rot90'] : ['mirror', 'rot90', 'rot180', 'rot270', 'neg'];
+  const rule = pick(rng, rules);
+  const size: 2 | 3 = tier === 'Kolay' ? 2 : 3;
+  const withDot = rule !== 'neg';
+  const a = randomGrid(rng, size, rule === 'neg' ? 1 : 2, withDot, 0.5);
+  const c = randomGrid(rng, size, rule === 'neg' ? 1 : 2, withDot, 0.5);
+
+  const applyRule = (g: BilsemGridData): BilsemGridData => {
+    if (rule === 'mirror') {
+      const cells = mirrorCells(g.cells, g.size);
+      const dot = g.dot !== undefined ? Math.floor(g.dot / g.size) * g.size + (g.size - 1 - (g.dot % g.size)) : undefined;
+      return { size: g.size, cells, dot };
+    }
+    if (rule === 'neg') {
+      const fill = g.cells.find(Boolean) ?? '#1e293b';
+      return { size: g.size, cells: g.cells.map((x) => (x ? null : fill)) };
+    }
+    const times: 1 | 2 | 3 = rule === 'rot90' ? 1 : rule === 'rot180' ? 2 : 3;
+    return rotateGrid(g, times);
+  };
+
+  const b = applyRule(a);
+  const correct = applyRule(c);
+  const labelMap = {
+    mirror: 'aynada yansıtılmış',
+    neg: 'negatifi alınmış (dolu↔boş)',
+    rot90: 'saat yönünde 90° döndürülmüş',
+    rot180: 'saat yönünde 180° döndürülmüş',
+    rot270: 'saat yönünde 270° döndürülmüş',
+  };
+
+  const { choices, answer } = makeUniqueGridChoices(rng, correct, () => {
+    const mutated = [...correct.cells];
+    const i = randInt(rng, 0, mutated.length - 1);
+    const j = randInt(rng, 0, mutated.length - 1);
+    [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
+    if (rng() < 0.4) mutated[i] = mutated[i] ? null : pick(rng, PALETTE.slice(0, 2));
+    return { size: correct.size, cells: mutated, dot: correct.dot !== undefined ? (rng() < 0.5 ? correct.dot : randInt(rng, 0, mutated.length - 1)) : undefined };
+  }, choiceCount);
+
+  return {
+    ...base,
+    type: 'multiple_choice',
+    prompt: 'Eşleşmede soru işareti yerine hangisi gelmelidir?',
+    visual: { kind: 'b_analogy', a, b, c },
+    choices,
+    answer,
+    explanation: `İlk ikili arasındaki kural: şekil ${labelMap[rule]} halidir. Aynı kuralı ikinciye uygularız.`,
+    tags: [tier, 'exam'],
+  };
+}
+
+function genXorGrid(base: { id: string; skill: string; grade: number; difficulty: Level; source: 'generator' }, tier: 'Kolay' | 'Orta' | 'Zor', choiceCount: number, rng: Rng): Question {
+  const c = '#1e293b';
+  const aCells: (string | null)[] = Array.from({ length: 9 }, () => (rng() < 0.5 ? c : null));
+  const bCells: (string | null)[] = Array.from({ length: 9 }, () => (rng() < 0.5 ? c : null));
+  // Ensure at least 1 overlap and 1 unique
+  aCells[0] = c; bCells[0] = c;
+  aCells[4] = c; bCells[4] = null;
+  const resCells = aCells.map((v, i) => (Boolean(v) !== Boolean(bCells[i]) ? c : null));
+  const correct: BilsemGridData = { size: 3, cells: resCells };
+  const { choices, answer } = makeUniqueGridChoices(rng, correct, () => {
+    const mutated = [...resCells];
+    const i = randInt(rng, 0, 8);
+    mutated[i] = mutated[i] ? null : c;
+    return { size: 3, cells: mutated };
+  }, choiceCount);
+  return {
+    ...base,
+    type: 'multiple_choice',
+    prompt: '1 ve 2 numaralı şekiller üst üste konulursa, ORTAK siyah kareler kaybolur. Hangi şekil oluşur?',
+    visual: { kind: 'b_xor', a: { size: 3, cells: aCells }, b: { size: 3, cells: bCells } },
+    choices,
+    answer,
+    explanation: 'Sadece tek bir şekilde siyah olan kareler siyah kalır; ikisinde de siyah olanlar beyaz olur.',
+    tags: [tier, 'exam'],
+  };
+}
+
+export function genBilsemExam(skill: string, _level: Level, rng: Rng): Question {
+  const { tier, diff, choiceCount } = pickExamTier(rng);
+  const prefix = skill === 'b1.visual' ? 'b1vis' : skill === 'b1.logic' ? 'b1log' : 'b1pat';
+  const base = { id: genId(`${prefix}ex`), skill, grade: 1, difficulty: diff, source: 'generator' as const };
+
+  if (skill === 'b1.visual') {
+    const kind = randInt(rng, 0, 8);
+    if (kind === 0) return genAnalogy(base, tier, choiceCount, rng);
+    if (kind === 1) return genXorGrid(base, tier, choiceCount, rng);
+    if (kind === 2) return genOddOneOut(base, tier, choiceCount, rng);
+    if (kind === 3) return genShapeAnalogy(base, tier, choiceCount, rng);
+    if (kind === 4) return genTriGridMatch(base, tier, choiceCount, rng);
+    if (kind === 5) return genScrambledStrips(base, tier, choiceCount, rng);
+    if (kind === 6) return genSubPatternMatch(base, tier, choiceCount, rng);
+    if (kind === 7) {
+      // 3x3 Rotation including 270°
+      const deg: 90 | 180 | 270 = tier === 'Kolay' ? pick(rng, [90, 180]) : pick(rng, [90, 180, 270]);
+      const g = randomGrid(rng, 3, tier === 'Kolay' ? 2 : 3, true, 0.55);
+      const times: 1 | 2 | 3 = deg === 90 ? 1 : deg === 180 ? 2 : 3;
+      const correct = rotateGrid(g, times);
+      const { choices, answer } = makeUniqueGridChoices(rng, correct, () => {
+        const mutated = [...correct.cells];
+        const i = randInt(rng, 0, 8), j = randInt(rng, 0, 8);
+        [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
+        return { size: 3, cells: mutated, dot: rng() < 0.5 ? correct.dot : randInt(rng, 0, 8) };
+      }, choiceCount);
+      return {
+        ...base,
+        type: 'multiple_choice',
+        prompt: `Şekil saat yönünde ${deg}° döndürülürse hangi görüntü elde edilir?`,
+        visual: { kind: 'b_rotate', grid: g, deg },
+        choices,
+        answer,
+        explanation: `Saat yönünde ${deg}° döndürüldüğünde her kare ve nokta yeni yerine geçer.`,
+        tags: [tier, 'exam'],
+      };
+    }
+    // Mirror 3x3 with 4-5 options
+    const g = randomGrid(rng, 3, 3, true, 0.55);
+    const resCells = mirrorCells(g.cells, 3);
+    const r = Math.floor(g.dot! / 3), c = g.dot! % 3;
+    const correct: BilsemGridData = { size: 3, cells: resCells, dot: r * 3 + (2 - c) };
+    const { choices, answer } = makeUniqueGridChoices(rng, correct, () => {
+      const mutated = [...resCells];
+      const i = randInt(rng, 0, 8), j = randInt(rng, 0, 8);
+      [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
+      return { size: 3, cells: mutated, dot: rng() < 0.5 ? correct.dot : randInt(rng, 0, 8) };
+    }, choiceCount);
+    return {
+      ...base,
+      type: 'multiple_choice',
+      prompt: 'Şeklin aynadaki görüntüsü hangisidir?',
+      visual: { kind: 'b_mirror', grid: g },
+      choices,
+      answer,
+      explanation: 'Aynada sağdaki kareler sola, soldaki kareler sağa geçer.',
+      tags: [tier, 'exam'],
+    };
+  }
+
+  if (skill === 'b1.pattern') {
+    const kind = randInt(rng, 0, 6);
+    if (kind === 0) return genSeqBoxes(base, tier, choiceCount, rng);
+    if (kind === 1) return genCrossTable(base, tier, choiceCount, rng);
+    if (kind === 2) return genArrowSeq(base, tier, choiceCount, rng);
+    if (kind === 3) return genShapeAnalogy(base, tier, choiceCount, rng);
+    if (kind === 4) return genOddOneOut(base, tier, choiceCount, rng);
+    if (kind === 5) return genAnalogy(base, tier, choiceCount, rng);
+    // Matrix or cipher tagged with tier
+    const q = genBilsemPattern(diff, rng);
+    return { ...q, id: base.id, tags: [tier, 'exam'] };
+  }
+
+  // b1.logic exam mode
+  const kind = randInt(rng, 0, 7);
+  if (kind === 0) return genHiddenCode(base, tier, choiceCount, rng);
+  if (kind === 1) return genCountTiles(base, tier, choiceCount, rng);
+  if (kind === 2) return genSquareGridCount(base, tier, choiceCount, rng);
+  if (kind === 3) return genSubPatternMatch(base, tier, choiceCount, rng);
+  if (kind === 4) return genOddOneOut(base, tier, choiceCount, rng);
+  if (kind === 5) {
+    // Tall 3x3 unit cubes with hidden cubes
+    const rows = tier === 'Kolay' ? 2 : 3;
+    const colsCount = 3;
+    const maxH = tier === 'Zor' ? 4 : 3;
+    const cols: number[][] = [];
+    let total = 0;
+    for (let r = 0; r < rows; r++) {
+      const row: number[] = [];
+      for (let c = 0; c < colsCount; c++) {
+        const h = r === 0 && c === 0 ? randInt(rng, 2, maxH) : randInt(rng, 1, maxH);
+        row.push(h);
+        total += h;
+      }
+      cols.push(row);
+    }
+    const { choices, answer } = numberChoices(rng, total, choiceCount, 2, 4);
+    return {
+      ...base,
+      type: 'multiple_choice',
+      prompt: 'Şekil kaç birim küpten oluşmaktadır? (Arkada ve altta gizli küpleri unutma!)',
+      visual: { kind: 'b_cubes', cols },
+      choices,
+      answer,
+      explanation: `Sütun sütun gizli küplerle birlikte sayarsak toplam ${total} birim küp vardır.`,
+      tags: [tier, 'exam'],
+    };
+  }
+  if (kind === 6) {
+    const shape = rng() < 0.5 ? 'tri' : 'rect';
+    const parts = tier === 'Kolay' ? randInt(rng, 3, 4) : tier === 'Orta' ? randInt(rng, 4, 5) : randInt(rng, 5, 7);
+    const total = (parts * (parts + 1)) / 2;
+    const { choices, answer } = numberChoices(rng, total, choiceCount, 3, 3);
+    const label = shape === 'tri' ? 'üçgen' : 'dikdörtgen';
+    return {
+      ...base,
+      type: 'multiple_choice',
+      prompt: `Şekilde toplam kaç tane ${label} vardır?`,
+      visual: { kind: 'b_shapes', shape, parts },
+      choices,
+      answer,
+      explanation: `Tekli + ikili + üçlü birleşimlerle toplam ${total} ${label} vardır (${parts}×${parts + 1}÷2 = ${total}).`,
+      tags: [tier, 'exam'],
+    };
+  }
+  // Dense word count (4-5 rows, 4-5 choices)
+  const words = [
+    { target: 'DENİZ', fakes: ['DNEİZ', 'DENİA', 'DENZİ', 'BENİZ', 'DEİNZ'] },
+    { target: 'BALIK', fakes: ['BAILK', 'BALİK', 'BAKIL', 'DALIK', 'BLAIK'] },
+    { target: 'KALEM', fakes: ['KELEM', 'KALEN', 'KLAEM', 'KALME', 'KAMEL'] },
+    { target: 'SİMİT', fakes: ['SİNİT', 'SİMİİ', 'SİMTİ', 'ŞİMİT', 'SMİİT'] },
+    { target: 'YILDIZ', fakes: ['YILDZI', 'YIDIZ', 'YİLDIZ', 'YLIDIZ', 'YILDİZ'] },
+  ];
+  const w = pick(rng, words);
+  const rowCount = tier === 'Zor' ? 5 : 4;
+  let targetCount = 0;
+  const lines: string[] = [];
+  for (let r = 0; r < rowCount; r++) {
+    let line = '';
+    for (let c = 0; c < 3; c++) {
+      if (rng() < 0.45) { line += w.target; targetCount++; }
+      else line += pick(rng, w.fakes);
+    }
+    lines.push(line);
+  }
+  if (targetCount === 0) {
+    lines[0] = w.target + lines[0].slice(w.target.length);
+    targetCount = 1;
+  }
+  const { choices, answer } = numberChoices(rng, targetCount, choiceCount, 2, 1);
+  return {
+    ...base,
+    type: 'multiple_choice',
+    prompt: `Aşağıda kaç tane "${w.target}" kelimesi vardır?`,
+    visual: { kind: 'b_words', lines },
+    choices,
+    answer,
+    explanation: `Satır satır dikkatle saydığımızda ${targetCount} tane "${w.target}" kelimesi vardır.`,
+    tags: [tier, 'exam'],
   };
 }

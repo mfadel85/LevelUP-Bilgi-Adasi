@@ -2,13 +2,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { unzipSync, zipSync } from 'fflate';
 import { BADGES, evaluateBadges } from '../../shared/badges.ts';
+import { riddleReward, RIDDLES } from '../../shared/riddles.ts';
 import { levelForXp, scoreExam, startLevel, updateMastery } from '../../shared/engine.ts';
-import { generate, hasGenerator } from '../../shared/generators/index.ts';
+import { defaultRng, genBilsemExam, generate, hasGenerator } from '../../shared/generators/index.ts';
 import { DEFAULT_AVATAR_TALYA, SHOP_ITEMS, starterItemIds } from '../../shared/shop.ts';
 import { SKILLS, SUBJECTS } from '../../shared/skills.ts';
 import { drawStickerPack, STICKERS } from '../../shared/stickers.ts';
@@ -39,6 +41,27 @@ let tokenSecret = getSetting(db, 'tokenSecret')!;
 const parentOnly = requireParent(tokenSecret);
 
 const app = Fastify({ logger: false, bodyLimit: 20 * 1024 * 1024 });
+await app.register(cors, {
+  origin: (origin, cb) => {
+    if (!origin) return cb(null, true);
+    const allowed = [
+      'capacitor://localhost',
+      'ionic://localhost',
+      'https://localhost',
+      'http://localhost',
+      'https://altinyildiz.kpitracker.quest',
+    ];
+    if (
+      allowed.includes(origin) ||
+      /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$/.test(origin)
+    ) {
+      return cb(null, true);
+    }
+    return cb(null, false);
+  },
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+});
 await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024 } });
 
 // Serve media files: /media/seed/* from server/seed/media, /media/* from data/media
@@ -69,6 +92,7 @@ function rowToProfile(r: any): Profile {
     streak: r.streak_days ?? 0,
     lastActiveDate: r.last_active_date ?? null,
     dailyCompletedDate: r.daily_completed_date ?? null,
+    hasKidPin: Boolean(r.kid_pin),
     createdAt: r.created_at,
   };
 }
@@ -199,10 +223,26 @@ app.get<{ Params: { id: string } }>('/api/profiles/:id', async (req, reply) => {
   return state;
 });
 
-app.post<{ Body: { profileId: string; skill: string; level?: number; seenIds?: string[]; readMode?: 'normal' | 'long' } }>('/api/exam/next', async (req, reply) => {
-  const { profileId, skill, seenIds = [], readMode } = req.body;
+app.post<{ Params: { id: string }; Body: { pin?: string[] } }>('/api/profiles/:id/verify-pin', async (req, reply) => {
+  const row = db.prepare('SELECT kid_pin FROM profiles WHERE id = ?').get(req.params.id) as { kid_pin: string | null } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  if (!row.kid_pin) return { ok: true };
+  const pin = Array.isArray(req.body?.pin) ? req.body.pin : [];
+  if (pin.length < 3 || !verifyPassword(pin.join(','), row.kid_pin)) {
+    return reply.code(401).send({ error: 'Hımm, yanlış kapı! Tekrar dene 🙈' });
+  }
+  return { ok: true };
+});
+
+app.post<{ Body: { profileId: string; skill: string; level?: number; seenIds?: string[]; readMode?: 'normal' | 'long'; bilsemMode?: 'warmup' | 'exam' } }>('/api/exam/next', async (req, reply) => {
+  const { profileId, skill, seenIds = [], readMode, bilsemMode } = req.body;
   const mRow = db.prepare('SELECT level, override FROM mastery WHERE profile_id = ? AND skill = ?').get(profileId, skill) as { level: number; override: number | null } | undefined;
   const lvl = (req.body.level ? Math.max(1, Math.min(5, Math.round(req.body.level))) : startLevel(mRow?.level, mRow?.override)) as Level;
+
+  if (skill.startsWith('b1.') && bilsemMode === 'exam') {
+    const q = genBilsemExam(skill, lvl, defaultRng);
+    return { question: q, level: q.difficulty };
+  }
 
   if (hasGenerator(skill)) {
     const q = generate(skill, lvl, new Set(seenIds));
@@ -466,6 +506,34 @@ app.post<{ Params: { id: string }; Body: { placeThemeSticker?: string | null; pl
   return getProfileState(req.params.id);
 });
 
+app.post<{ Body: { profileId: string; riddleId: string } }>('/api/riddles/solve', async (req, reply) => {
+  const { profileId, riddleId } = req.body ?? {};
+  const riddle = RIDDLES.find((r) => r.id === riddleId);
+  if (!riddle) return reply.code(404).send({ error: 'Bilmece bulunamadı.' });
+  const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(profileId) as { settings_json: string } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  const solved = Array.isArray(settings.solvedRiddles) ? settings.solvedRiddles : [];
+  if (solved.includes(riddleId)) {
+    return { state: getProfileState(profileId), alreadySolved: true, awardedPuan: 0 };
+  }
+
+  settings.solvedRiddles = [...solved, riddleId];
+  const reward = riddleReward(riddle.age);
+  db.prepare('UPDATE profiles SET settings_json = ?, puan = puan + ?, xp = xp + ? WHERE id = ?').run(
+    JSON.stringify(settings),
+    reward,
+    reward,
+    profileId,
+  );
+  const fg = getFamilyGoal();
+  fg.current += reward;
+  setSetting(db, 'familyGoal', JSON.stringify(fg));
+
+  return { state: getProfileState(profileId), alreadySolved: false, awardedPuan: reward };
+});
+
 app.post<{ Body: { profileId: string; prizeId: string } }>('/api/prizes/request', async (req, reply) => {
   const { profileId, prizeId } = req.body;
   const pRow = db.prepare('SELECT puan, habit_stars FROM profiles WHERE id = ?').get(profileId) as { puan: number; habit_stars: number } | undefined;
@@ -483,6 +551,23 @@ app.post<{ Body: { profileId: string; prizeId: string } }>('/api/prizes/request'
   db.prepare('INSERT INTO redemptions (id, profile_id, prize_id, title, emoji, cost, star_cost, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
     id, profileId, prize.id, prize.title, prize.emoji, goldCost, starCost, 'requested', now,
   );
+  return getProfileState(profileId);
+});
+
+app.delete<{ Params: { id: string }; Body: { profileId: string } }>('/api/redemptions/:id', async (req, reply) => {
+  const { profileId } = req.body ?? {};
+  const r = db.prepare('SELECT * FROM redemptions WHERE id = ? AND profile_id = ?').get(req.params.id, profileId) as any;
+  if (!r) return reply.code(404).send({ error: 'Ödül isteği bulunamadı.' });
+  if (r.status !== 'requested') return reply.code(400).send({ error: 'Sadece bekleyen istekler iptal edilebilir.' });
+
+  const del = db.prepare("DELETE FROM redemptions WHERE id = ? AND profile_id = ? AND status = 'requested'").run(req.params.id, profileId);
+  if (del.changes > 0) {
+    db.prepare('UPDATE profiles SET puan = puan + ?, habit_stars = habit_stars + ? WHERE id = ?').run(
+      r.cost ?? 0,
+      r.star_cost ?? 0,
+      profileId,
+    );
+  }
   return getProfileState(profileId);
 });
 
@@ -732,6 +817,11 @@ app.post<{ Body: Partial<Prize> & { title: string; cost: number; starCost?: numb
   return { id };
 });
 
+app.delete<{ Params: { id: string } }>('/api/parent/prizes/:id', { preHandler: parentOnly }, async (req) => {
+  db.prepare('DELETE FROM prizes WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
 app.get('/api/parent/redemptions', { preHandler: parentOnly }, async () => {
   return db.prepare(`
     SELECT r.*, COALESCE(r.star_cost, 0) AS starCost, p.name AS profileName
@@ -857,6 +947,23 @@ app.delete<{ Params: { id: string } }>('/api/parent/profiles/:id', { preHandler:
   return { ok: true };
 });
 
+app.put<{ Params: { id: string }; Body: { pin: string[] | null } }>(
+  '/api/parent/profiles/:id/pin',
+  { preHandler: parentOnly },
+  async (req, reply) => {
+    const pin = req.body?.pin;
+    if (!pin || pin.length === 0) {
+      db.prepare('UPDATE profiles SET kid_pin = NULL WHERE id = ?').run(req.params.id);
+      return { ok: true, hasKidPin: false };
+    }
+    if (!Array.isArray(pin) || pin.length < 3 || pin.length > 4) {
+      return reply.code(400).send({ error: 'Resimli şifre 3 veya 4 emoji olmalı.' });
+    }
+    db.prepare('UPDATE profiles SET kid_pin = ? WHERE id = ?').run(hashPassword(pin.join(',')), req.params.id);
+    return { ok: true, hasKidPin: true };
+  },
+);
+
 // Daily Habits
 app.post<{ Body: { profileId: string; habitId: string } }>('/api/habits/complete', async (req, reply) => {
   const { profileId, habitId } = req.body;
@@ -899,6 +1006,114 @@ app.post<{ Body: Partial<Habit> & { title: string; puan: number } }>('/api/paren
 
 app.delete<{ Params: { id: string } }>('/api/parent/habits/:id', { preHandler: parentOnly }, async (req) => {
   db.prepare('DELETE FROM habits WHERE id = ?').run(req.params.id);
+  return { ok: true };
+});
+
+app.get<{ Querystring: { date?: string } }>('/api/parent/habit-logs', { preHandler: parentOnly }, async (req) => {
+  const date = req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
+    ? req.query.date
+    : new Date().toISOString().slice(0, 10);
+  const rows = db.prepare('SELECT profile_id, habit_id, count FROM habit_logs WHERE date = ?').all(date) as {
+    profile_id: string;
+    habit_id: string;
+    count: number;
+  }[];
+  const logs: Record<string, Record<string, number>> = {};
+  for (const r of rows) {
+    if (!logs[r.profile_id]) logs[r.profile_id] = {};
+    logs[r.profile_id][r.habit_id] = r.count ?? 1;
+  }
+  return { date, logs };
+});
+
+app.put<{ Body: { profileId: string; habitId: string; date?: string; count: number } }>(
+  '/api/parent/habit-logs',
+  { preHandler: parentOnly },
+  async (req, reply) => {
+    const { profileId, habitId, count } = req.body;
+    const date = req.body.date && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date)
+      ? req.body.date
+      : new Date().toISOString().slice(0, 10);
+    const habit = db.prepare('SELECT * FROM habits WHERE id = ?').get(habitId) as any;
+    if (!habit) return reply.code(404).send({ error: 'Alışkanlık bulunamadı.' });
+
+    const target = Math.max(1, habit.daily_target ?? 1);
+    const newCount = Math.max(0, Math.min(target, Math.round(Number(count) || 0)));
+    const existing = db.prepare('SELECT count FROM habit_logs WHERE profile_id = ? AND habit_id = ? AND date = ?').get(profileId, habitId, date) as { count: number } | undefined;
+    const oldCount = existing?.count ?? 0;
+    const delta = newCount - oldCount;
+    const now = new Date().toISOString();
+
+    if (newCount === 0) {
+      db.prepare('DELETE FROM habit_logs WHERE profile_id = ? AND habit_id = ? AND date = ?').run(profileId, habitId, date);
+    } else if (existing) {
+      db.prepare('UPDATE habit_logs SET count = ?, completed_at = ? WHERE profile_id = ? AND habit_id = ? AND date = ?').run(newCount, now, profileId, habitId, date);
+    } else {
+      db.prepare('INSERT INTO habit_logs (profile_id, habit_id, date, count, completed_at) VALUES (?, ?, ?, ?, ?)').run(profileId, habitId, date, newCount, now);
+    }
+
+    const deltaStars = delta * (habit.puan ?? 0);
+    if (deltaStars !== 0) {
+      db.prepare('UPDATE profiles SET habit_stars = MAX(0, habit_stars + ?), xp = MAX(0, xp + ?) WHERE id = ?').run(deltaStars, deltaStars, profileId);
+      const fg = getFamilyGoal();
+      fg.current = Math.max(0, fg.current + deltaStars);
+      setSetting(db, 'familyGoal', JSON.stringify(fg));
+    }
+
+    return { ok: true, count: newCount, deltaStars };
+  },
+);
+
+// School & Deneme Exam Awards (100/all right -> +100 ⭐ for school test, +500 ⭐ for Deneme)
+app.get('/api/parent/school-awards', { preHandler: parentOnly }, async () => {
+  return db.prepare(`
+    SELECT a.id, a.profile_id AS profileId, p.name AS profileName, a.title, a.kind, a.stars, a.created_at AS createdAt
+    FROM school_exam_awards a
+    JOIN profiles p ON p.id = a.profile_id
+    ORDER BY a.created_at DESC
+    LIMIT 50
+  `).all();
+});
+
+app.post<{ Body: { profileId: string; title: string; kind: 'school' | 'deneme'; stars?: number } }>(
+  '/api/parent/school-awards',
+  { preHandler: parentOnly },
+  async (req, reply) => {
+    const { profileId, title, kind } = req.body ?? {};
+    if (!profileId || !title?.trim()) {
+      return reply.code(400).send({ error: 'Çocuk ve sınav adı gerekli.' });
+    }
+    const normKind: 'school' | 'deneme' = kind === 'deneme' ? 'deneme' : 'school';
+    const defaultStars = normKind === 'deneme' ? 500 : 100;
+    const stars = Math.max(1, Math.round(Number(req.body.stars) || defaultStars));
+    const id = `sa-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+    const now = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO school_exam_awards (id, profile_id, title, kind, stars, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(id, profileId, title.trim(), normKind, stars, now);
+    db.prepare('UPDATE profiles SET habit_stars = habit_stars + ?, xp = xp + ? WHERE id = ?').run(stars, stars, profileId);
+    const fg = getFamilyGoal();
+    fg.current += stars;
+    setSetting(db, 'familyGoal', JSON.stringify(fg));
+
+    return { id, stars };
+  },
+);
+
+app.delete<{ Params: { id: string } }>('/api/parent/school-awards/:id', { preHandler: parentOnly }, async (req, reply) => {
+  const row = db.prepare('SELECT * FROM school_exam_awards WHERE id = ?').get(req.params.id) as any;
+  if (!row) return reply.code(404).send({ error: 'Kayıt bulunamadı.' });
+  db.prepare('DELETE FROM school_exam_awards WHERE id = ?').run(req.params.id);
+  db.prepare('UPDATE profiles SET habit_stars = MAX(0, habit_stars - ?), xp = MAX(0, xp - ?) WHERE id = ?').run(
+    row.stars ?? 0,
+    row.stars ?? 0,
+    row.profile_id,
+  );
+  const fg = getFamilyGoal();
+  fg.current = Math.max(0, fg.current - (row.stars ?? 0));
+  setSetting(db, 'familyGoal', JSON.stringify(fg));
   return { ok: true };
 });
 
@@ -1029,7 +1244,8 @@ if (fs.existsSync(WEB_DIST)) {
 }
 
 const PORT = Number(process.env.PORT || 8080);
-await app.listen({ port: PORT, host: '0.0.0.0' });
+const HOST = process.env.HOST || '0.0.0.0';
+await app.listen({ port: PORT, host: HOST });
 
 const lanIps = Object.values(os.networkInterfaces())
   .flat()

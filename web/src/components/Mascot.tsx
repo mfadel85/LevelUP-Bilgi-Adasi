@@ -1,3 +1,5 @@
+import { mediaUrl } from '../lib/api.ts';
+
 export type MascotPose = 'happy' | 'cheer' | 'thinking' | 'encourage';
 
 interface Props {
@@ -15,7 +17,7 @@ export function Mascot({ pose = 'happy', message, size = 84, className = '' }: P
         style={{ width: size, height: size }}
       >
         <img
-          src={`/media/seed/mascot/${pose}.jpg`}
+          src={mediaUrl(`seed/mascot/${pose}.jpg`)}
           alt="Bilge"
           className="w-full h-full object-cover"
         />

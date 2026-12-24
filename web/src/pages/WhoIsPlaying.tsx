@@ -2,7 +2,9 @@ import { motion } from 'motion/react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { levelForXp } from '../../../shared/engine.ts';
+import type { Profile } from '../../../shared/types.ts';
 import { AvatarSVG } from '../components/AvatarSVG.tsx';
+import { KidPinModal } from '../components/KidPinModal.tsx';
 import { Mascot } from '../components/Mascot.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { api, setParentToken } from '../lib/api.ts';
@@ -18,10 +20,15 @@ export function WhoIsPlaying() {
   const [kids, setKids] = useState([{ name: '', grade: 1, color: '#ff7eb6' }]);
   const [setupErr, setSetupErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [lockedProfile, setLockedProfile] = useState<Profile | null>(null);
 
-  async function pick(id: string) {
+  async function pick(profile: Profile) {
     playClick();
-    await selectProfile(id);
+    if (profile.hasKidPin) {
+      setLockedProfile(profile);
+      return;
+    }
+    await selectProfile(profile.id);
     nav('/map');
   }
 
@@ -74,7 +81,22 @@ export function WhoIsPlaying() {
           size={96}
         />
 
-        {error && <div className="kid-card p-4 text-rose-600 font-bold">{error}</div>}
+        {error && (
+          <div className="kid-card p-6 w-full max-w-md text-center space-y-3 border-amber-200 bg-amber-50/90">
+            <div className="text-4xl">🌐</div>
+            <div className="font-black text-lg text-slate-800">Bağlantı Kurulamadı</div>
+            <div className="text-sm font-bold text-slate-600">
+              İnternet bağlantını kontrol edip tekrar dene!
+            </div>
+            <div className="text-xs text-rose-600 font-bold break-words">{error}</div>
+            <button
+              onClick={() => { playClick(); init(); }}
+              className="kid-btn px-6 py-2.5 bg-sky-500 hover:bg-sky-600 text-white text-sm shadow-[0_4px_0_#0369a1]"
+            >
+              🔄 Tekrar Dene
+            </button>
+          </div>
+        )}
         {loading && !bootstrap && <div className="text-lg font-bold text-sky-700">Yükleniyor...</div>}
 
         {bootstrap?.needsSetup ? (
@@ -153,10 +175,15 @@ export function WhoIsPlaying() {
                   transition={{ delay: idx * 0.08 }}
                   whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => pick(p.id)}
-                  className="kid-card p-6 flex flex-col items-center gap-4 hover:border-sky-300 transition cursor-pointer"
+                  onClick={() => pick(p)}
+                  className="kid-card p-6 flex flex-col items-center gap-4 hover:border-sky-300 transition cursor-pointer relative"
                   style={{ boxShadow: `0 12px 0 ${p.color}55` }}
                 >
+                  {p.hasKidPin && (
+                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-violet-100 text-violet-700 font-black text-xs" title="Resimli şifre korumalı">
+                      🔒 Şifreli
+                    </span>
+                  )}
                   <AvatarSVG avatar={p.avatar} size={156} />
                   <div className="text-center">
                     <div className="text-2xl font-black text-slate-800">{p.name}</div>
@@ -176,6 +203,20 @@ export function WhoIsPlaying() {
           </div>
         )}
       </main>
+
+      {lockedProfile && (
+        <KidPinModal
+          profile={lockedProfile}
+          mode="unlock"
+          onClose={() => setLockedProfile(null)}
+          onSuccess={async () => {
+            const id = lockedProfile.id;
+            setLockedProfile(null);
+            await selectProfile(id);
+            nav('/map');
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -16,7 +16,7 @@ import { Mascot } from '../components/Mascot.tsx';
 import { MathVisual } from '../components/MathVisual.tsx';
 import { ParentGate } from '../components/ParentGate.tsx';
 import { api, mediaUrl } from '../lib/api.ts';
-import { playAlmost, playClick, playCorrect, playWrong, speakTr, stopSpeaking } from '../lib/audio.ts';
+import { playAlmost, playClick, playCorrect, playGentleBeep, playWrong, speakTr, stopSpeaking } from '../lib/audio.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 
 interface ExamLocationState {
@@ -26,6 +26,7 @@ interface ExamLocationState {
   timed: boolean;
   isDaily?: boolean;
   readMode?: 'normal' | 'long';
+  bilsemMode?: 'warmup' | 'exam';
 }
 
 export function ExamPage() {
@@ -62,8 +63,10 @@ export function ExamPage() {
   const seenRef = useRef<string[]>([]);
 
   const totalCount = state?.count ?? 10;
-  const timeLimitSec = state?.timed ? totalCount * (profile?.settings.secondsPerQuestion ?? 30) : null;
+  const isBilsemExam = state?.subject === 'bilsem' && state?.bilsemMode === 'exam';
+  const timeLimitSec = state?.timed && !isBilsemExam ? totalCount * (profile?.settings.secondsPerQuestion ?? 30) : null;
   const [timeLeft, setTimeLeft] = useState<number | null>(timeLimitSec);
+  const [qTimeLeft, setQTimeLeft] = useState<number | null>(isBilsemExam ? 45 : null);
 
   const loadQuestion = useCallback(
     async (idx: number, currentStaircases: Record<string, Staircase>) => {
@@ -72,10 +75,11 @@ export function ExamPage() {
       setFeedback(null);
       setInputVal('');
       setSelectedChoice(null);
+      if (isBilsemExam) setQTimeLeft(45);
       const sk = skills[idx % skills.length];
       const lvl = currentStaircases[sk.id]?.level ?? 1;
       try {
-        const res = await api.nextQuestion(profile.id, sk.id, lvl, seenRef.current, state?.readMode);
+        const res = await api.nextQuestion(profile.id, sk.id, lvl, seenRef.current, state?.readMode, state?.bilsemMode);
         seenRef.current.push(res.question.id);
         setQuestion(res.question);
         qStartRef.current = Date.now();
@@ -177,6 +181,20 @@ export function ExamPage() {
     [question, feedback, combo, staircases, index],
   );
 
+  // Per-question 45s timer for BİLSEM Exam mode (gentle beep after 35s elapsed, i.e. <= 10s left)
+  useEffect(() => {
+    if (!isBilsemExam || qTimeLeft === null || feedback || loadingQ || !question) return;
+    if (qTimeLeft <= 0) {
+      submitAnswer(null);
+      return;
+    }
+    if (qTimeLeft <= 10) {
+      playGentleBeep();
+    }
+    const t = window.setTimeout(() => setQTimeLeft((s) => (s !== null ? s - 1 : null)), 1000);
+    return () => clearTimeout(t);
+  }, [isBilsemExam, qTimeLeft, feedback, loadingQ, question, submitAnswer]);
+
   // Keyboard support for number_input
   useEffect(() => {
     if (!question || question.type !== 'number_input' || feedback) return;
@@ -214,7 +232,7 @@ export function ExamPage() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-sky-100 via-indigo-50 to-pink-50 flex flex-col">
       {/* Exam Header */}
-      <header className="bg-white/85 backdrop-blur-md border-b-2 border-sky-100 px-3 py-2.5">
+      <header className="bg-white/85 backdrop-blur-md border-b-2 border-sky-100 px-3 py-2.5 safe-top">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <button
             onClick={() => { stopSpeaking(); nav(-1); }}
@@ -269,6 +287,31 @@ export function ExamPage() {
             <div className="flex items-center justify-between text-xs font-black text-slate-500">
               <span>Soru {index + 1} / {totalCount}</span>
               <div className="flex items-center gap-2">
+                {isBilsemExam && qTimeLeft !== null && !feedback && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-black tabular-nums ${
+                      qTimeLeft <= 10
+                        ? 'bg-rose-100 text-rose-700 animate-pulse'
+                        : 'bg-sky-100 text-sky-800'
+                    }`}
+                    title="Soru başına maksimum 45 saniye"
+                  >
+                    ⏱️ {qTimeLeft} sn
+                  </span>
+                )}
+                {question.tags?.[0] && ['Kolay', 'Orta', 'Zor'].includes(question.tags[0]) && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-black ${
+                      question.tags[0] === 'Zor'
+                        ? 'bg-rose-100 text-rose-700'
+                        : question.tags[0] === 'Orta'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    {question.tags[0]}
+                  </span>
+                )}
                 <span className="px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-700">
                   Zorluk {currentLvl}/5
                 </span>

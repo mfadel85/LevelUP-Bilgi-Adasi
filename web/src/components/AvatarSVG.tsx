@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { SHOP_ITEMS } from '../../../shared/shop.ts';
 import type { AvatarConfig } from '../../../shared/types.ts';
+import { mediaUrl } from '../lib/api.ts';
 
 interface Props {
   avatar: AvatarConfig;
@@ -140,7 +141,7 @@ export function AvatarSVG({ avatar, size = 140, className = '' }: Props) {
               </clipPath>
             </defs>
             <image
-              href={avatar.topImage}
+              href={mediaUrl(avatar.topImage)}
               x="74"
               y="114"
               width="52"

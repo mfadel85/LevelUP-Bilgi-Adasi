@@ -22,7 +22,7 @@ export function TopBar({ backTo, title }: Props) {
 
   return (
     <>
-      <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b-2 border-sky-100 px-3 py-2">
+      <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b-2 border-sky-100 px-3 py-2 safe-top">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {backTo && (

@@ -173,6 +173,33 @@ const READ_SEEDS: ReadSeed[] = [
   { id: 'r69', difficulty: 5, prompt: 'İlkbahar gelince doğa yeniden uyandı. Ağaçlar pembe ve beyaz çiçeklerle süslendi. Arılar çiçeklerden bal toplamak için çalışmaya başladı.', emoji: '🌸' },
   { id: 'r70', difficulty: 5, prompt: 'Bugün fen dersinde fasulye tohumu ektik. Pamukların arasına koyduğumuz tohumlara biraz su verdik. Her gün büyümelerini merakla takip edeceğiz.', emoji: '🌱' },
   { id: 'r71', difficulty: 5, prompt: 'Akşam yemeğinden sonra babamla satranç oynadık. Taşları dikkatle hareket ettirip güzel hamleler yaptım. Oyunun sonunda birbirimizi tebrik ettik.', emoji: '♟️' },
+  // Extra Normal (≤ 7 words, L1-L3)
+  { id: 'r72', difficulty: 1, prompt: 'Ali su iç.', emoji: '💧' },
+  { id: 'r73', difficulty: 1, prompt: 'Ece top al.', emoji: '⚽' },
+  { id: 'r74', difficulty: 1, prompt: 'Oda çok temiz.', emoji: '✨' },
+  { id: 'r75', difficulty: 2, prompt: 'Mert hızlı koştu.', emoji: '🏃' },
+  { id: 'r76', difficulty: 2, prompt: 'Kırmızı elma çok tatlı.', emoji: '🍎' },
+  { id: 'r77', difficulty: 2, prompt: 'Serçe dala kondu.', emoji: '🐦' },
+  { id: 'r78', difficulty: 2, prompt: 'Dedem bahçeyi suladı.', emoji: '🌿' },
+  { id: 'r79', difficulty: 3, prompt: 'Kardeşimle birlikte resim yaptık.', emoji: '🎨' },
+  { id: 'r80', difficulty: 3, prompt: 'Okul bahçesinde neşeyle oyun oynadık.', emoji: '🏫' },
+  { id: 'r81', difficulty: 3, prompt: 'Uyumadan önce sütümü içtim.', emoji: '🥛' },
+  // Extra Long (> 7 words, L4-L5)
+  { id: 'r82', difficulty: 4, prompt: 'Sabah erkenden kalkıp penceremi açtım. İçeriye mis gibi serin bir hava doldu.', emoji: '🌬️' },
+  { id: 'r83', difficulty: 4, prompt: 'Mutfaktan nefis bir çorba kokusu geliyordu. Hep birlikte sofraya oturup afiyetle yedik.', emoji: '🍲' },
+  { id: 'r84', difficulty: 4, prompt: 'Kedi koltuğun üzerine kıvrılıp mışıl mışıl uyudu. Onu uyandırmamak için sessizce yürüdük.', emoji: '😴' },
+  { id: 'r85', difficulty: 4, prompt: 'Bahçedeki salıncakta sırayla sallandık. Güneş batarken eve dönüp ellerimizi yıkadık.', emoji: '🛝' },
+  { id: 'r86', difficulty: 4, prompt: 'Yağmur dinince gökyüzünde büyük bir gökkuşağı çıktı. Bütün renklerini tek tek saymaya çalıştık.', emoji: '🌈' },
+  { id: 'r87', difficulty: 4, prompt: 'Arkadaşımla parkta uçurtma uçurduk. Rüzgar esince uçurtmamız bulutlara doğru yükseldi.', emoji: '🪁' },
+  { id: 'r88', difficulty: 4, prompt: 'Kütüphanede yeni bir hikaye kitabı seçtim. Resimleri çok renkli olduğu için hemen okumak istedim.', emoji: '📚' },
+  { id: 'r89', difficulty: 4, prompt: 'Annemle pazardan taze meyve ve sebzeler aldık. Eve dönünce hepsini güzelce yerleştirdik.', emoji: '🧺' },
+  { id: 'r90', difficulty: 5, prompt: 'Pazar sabahı ailemle birlikte sahilde uzun bir yürüyüş yaptık. Deniz kuşları üzerimizde süzülüp durdu. Temiz hava hepimize çok iyi geldi.', emoji: '🌊' },
+  { id: 'r91', difficulty: 5, prompt: 'Sınıfımıza yeni bir öğrenci geldi. Teneffüste onunla tanışıp okulun bahçesini gezdirdik. Birlikte oyun oynayınca hemen arkadaş olduk.', emoji: '🤝' },
+  { id: 'r92', difficulty: 5, prompt: 'Kış akşamı dışarıda lapa lapa kar yağıyordu. Biz içeride sıcak çay eşliğinde bilmeceler çözdük. Sabah olunca kardan adam yapmaya karar verdik.', emoji: '☃️' },
+  { id: 'r93', difficulty: 5, prompt: 'Babamla birlikte bisikletlerimizin lastiklerini kontrol ettik. Sonra kasklarımızı takıp parkın etrafında tur attık. Kurallara uyduğumuz için çok mutlu olduk.', emoji: '🚴' },
+  { id: 'r94', difficulty: 5, prompt: 'Okulda geri dönüşüm hakkında güzel bir sunum izledik. Kağıt, cam ve plastikleri ayrı kutulara atmayı öğrendik. Doğayı korumak hepimizin görevidir.', emoji: '♻️' },
+  { id: 'r95', difficulty: 5, prompt: 'Dedemin köyünde sabahları horoz sesiyle uyanırdık. Tavuklara yem verip taze yumurtaları toplardık. Doğa ile iç içe olmak çok eğlenceliydi.', emoji: '🐓' },
+  { id: 'r96', difficulty: 5, prompt: 'Akşam olunca yıldızları izlemek için balkona çıktık. Gökyüzünde parlayan ay ve sayısız yıldız vardı. Uyumadan önce güzel bir hikaye okuyup yattık.', emoji: '✨' },
 ];
 
 export function seedIfNeeded(db: DatabaseSync): void {

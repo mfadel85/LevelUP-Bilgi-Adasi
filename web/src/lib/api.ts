@@ -14,6 +14,7 @@ import type {
   ProfileSettings,
   Question,
   Redemption,
+  SchoolExamAward,
 } from '../../../shared/types.ts';
 import type { StickerDef } from '../../../shared/stickers.ts';
 import type { SkillDef, SubjectDef } from '../../../shared/skills.ts';
@@ -57,6 +58,8 @@ export function setParentToken(token: string | null) {
   else sessionStorage.removeItem(TOKEN_KEY);
 }
 
+export const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
+
 async function req<T>(url: string, init: RequestInit = {}, auth = false): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -66,7 +69,8 @@ async function req<T>(url: string, init: RequestInit = {}, auth = false): Promis
     const token = getParentToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
-  const res = await fetch(url, { ...init, headers });
+  const fullUrl = url.startsWith('http') ? url : `${API_BASE}${url}`;
+  const res = await fetch(fullUrl, { ...init, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || 'Bir hata oluştu');
@@ -77,10 +81,19 @@ async function req<T>(url: string, init: RequestInit = {}, auth = false): Promis
 export const api = {
   bootstrap: () => req<BootstrapData>('/api/bootstrap'),
   profileState: (id: string) => req<ProfileState>(`/api/profiles/${id}`),
-  nextQuestion: (profileId: string, skill: string, level?: number, seenIds: string[] = [], readMode?: 'normal' | 'long') =>
+  verifyKidPin: (id: string, pin: string[]) =>
+    req<{ ok: boolean }>(`/api/profiles/${id}/verify-pin`, { method: 'POST', body: JSON.stringify({ pin }) }),
+  nextQuestion: (
+    profileId: string,
+    skill: string,
+    level?: number,
+    seenIds: string[] = [],
+    readMode?: 'normal' | 'long',
+    bilsemMode?: 'warmup' | 'exam',
+  ) =>
     req<{ question: Question; level: number }>('/api/exam/next', {
       method: 'POST',
-      body: JSON.stringify({ profileId, skill, level, seenIds, readMode }),
+      body: JSON.stringify({ profileId, skill, level, seenIds, readMode, bilsemMode }),
     }),
   submitExam: (sub: ExamSubmission) =>
     req<ExamReward>('/api/exam/submit', { method: 'POST', body: JSON.stringify(sub) }),
@@ -112,8 +125,15 @@ export const api = {
       method: 'DELETE',
       body: JSON.stringify({ profileId }),
     }),
+  solveRiddle: (profileId: string, riddleId: string) =>
+    req<{ state: ProfileState; alreadySolved: boolean; awardedPuan: number }>('/api/riddles/solve', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, riddleId }),
+    }),
   requestPrize: (profileId: string, prizeId: string) =>
     req<ProfileState>('/api/prizes/request', { method: 'POST', body: JSON.stringify({ profileId, prizeId }) }),
+  cancelRedemption: (redemptionId: string, profileId: string) =>
+    req<ProfileState>(`/api/redemptions/${redemptionId}`, { method: 'DELETE', body: JSON.stringify({ profileId }) }),
   mistakes: (profileId: string) =>
     req<{ id: string; skill: string; wrongCount: number; lastWrongAt: string; question: Question }[]>(`/api/mistakes/${profileId}`),
   resolveMistake: (profileId: string, mistakeId: string) =>
@@ -129,6 +149,8 @@ export const api = {
     req<{ ok: boolean }>('/api/parent/password', { method: 'POST', body: JSON.stringify({ newPassword }) }, true),
   updateProfile: (id: string, data: { name?: string; grade?: number; color?: string; settings?: ProfileSettings }) =>
     req<Profile>(`/api/parent/profiles/${id}`, { method: 'PUT', body: JSON.stringify(data) }, true),
+  setKidPin: (id: string, pin: string[] | null) =>
+    req<{ ok: boolean; hasKidPin: boolean }>(`/api/parent/profiles/${id}/pin`, { method: 'PUT', body: JSON.stringify({ pin }) }, true),
   setMasteryOverride: (id: string, skill: string, override: number | null) =>
     req<{ ok: boolean }>(`/api/parent/mastery/${id}`, { method: 'PUT', body: JSON.stringify({ skill, override }) }, true),
   listQuestions: (skill?: string) =>
@@ -155,6 +177,8 @@ export const api = {
   listPrizes: () => req<Prize[]>('/api/parent/prizes', {}, true),
   savePrize: (p: Partial<Prize> & { title: string; cost: number; starCost?: number }) =>
     req<{ id: string }>('/api/parent/prizes', { method: 'POST', body: JSON.stringify(p) }, true),
+  deletePrize: (id: string) =>
+    req<{ ok: boolean }>(`/api/parent/prizes/${id}`, { method: 'DELETE' }, true),
   listRedemptions: () => req<(Redemption & { profileName: string })[]>('/api/parent/redemptions', {}, true),
   decideRedemption: (id: string, decision: 'approved' | 'rejected') =>
     req<{ ok: boolean }>(`/api/parent/redemptions/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision }) }, true),
@@ -180,7 +204,7 @@ export const api = {
     req<{ ok: boolean }>(`/api/parent/profiles/${id}`, { method: 'DELETE' }, true),
   downloadBackup: async () => {
     const token = getParentToken();
-    const res = await fetch('/api/parent/backup', {
+    const res = await fetch(`${API_BASE}/api/parent/backup`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new Error('Yedek indirilemedi.');
@@ -207,10 +231,26 @@ export const api = {
     req<{ id: string }>('/api/parent/habits', { method: 'POST', body: JSON.stringify(h) }, true),
   deleteHabit: (id: string) =>
     req<{ ok: boolean }>(`/api/parent/habits/${id}`, { method: 'DELETE' }, true),
+  getHabitLogs: (date: string) =>
+    req<{ date: string; logs: Record<string, Record<string, number>> }>(`/api/parent/habit-logs?date=${encodeURIComponent(date)}`, {}, true),
+  setHabitLogCount: (data: { profileId: string; habitId: string; date: string; count: number }) =>
+    req<{ ok: boolean; count: number; deltaStars: number }>('/api/parent/habit-logs', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }, true),
+  listSchoolAwards: () => req<SchoolExamAward[]>('/api/parent/school-awards', {}, true),
+  addSchoolAward: (data: { profileId: string; title: string; kind: 'school' | 'deneme'; stars?: number }) =>
+    req<{ id: string; stars: number }>('/api/parent/school-awards', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }, true),
+  deleteSchoolAward: (id: string) =>
+    req<{ ok: boolean }>(`/api/parent/school-awards/${id}`, { method: 'DELETE' }, true),
 };
 
 export function mediaUrl(relOrUrl?: string): string | undefined {
   if (!relOrUrl) return undefined;
-  if (relOrUrl.startsWith('http://') || relOrUrl.startsWith('https://') || relOrUrl.startsWith('/')) return relOrUrl;
-  return `/media/${relOrUrl}`;
+  if (relOrUrl.startsWith('http://') || relOrUrl.startsWith('https://') || relOrUrl.startsWith('data:')) return relOrUrl;
+  if (relOrUrl.startsWith('/')) return `${API_BASE}${relOrUrl}`;
+  return `${API_BASE}/media/${relOrUrl}`;
 }

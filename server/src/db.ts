@@ -184,6 +184,15 @@ export function openDb(): DatabaseSync {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS school_exam_awards (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      stars INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe column migrations for profiles, habits, habit_logs, prizes, and redemptions
@@ -192,6 +201,7 @@ export function openDb(): DatabaseSync {
   if (!cols.includes('last_active_date')) db.exec('ALTER TABLE profiles ADD COLUMN last_active_date TEXT;');
   if (!cols.includes('daily_completed_date')) db.exec('ALTER TABLE profiles ADD COLUMN daily_completed_date TEXT;');
   if (!cols.includes('habit_stars')) db.exec('ALTER TABLE profiles ADD COLUMN habit_stars INTEGER NOT NULL DEFAULT 0;');
+  if (!cols.includes('kid_pin')) db.exec('ALTER TABLE profiles ADD COLUMN kid_pin TEXT;');
 
   const habitCols = (db.prepare('PRAGMA table_info(habits)').all() as { name: string }[]).map((c) => c.name);
   if (!habitCols.includes('daily_target')) db.exec('ALTER TABLE habits ADD COLUMN daily_target INTEGER NOT NULL DEFAULT 1;');

@@ -18,6 +18,7 @@ export function IslandPage() {
 
   const [selectedTopic, setSelectedTopic] = useState<string>(skills[0]?.id ?? '');
   const [readMode, setReadMode] = useState<'normal' | 'long'>('normal');
+  const [bilsemMode, setBilsemMode] = useState<'warmup' | 'exam'>('warmup');
   const [count, setCount] = useState<number>(profile?.settings.lockedCount ?? 10);
   const [timed, setTimed] = useState<boolean>(
     profile?.settings.lockedTimer !== null && profile?.settings.lockedTimer !== undefined
@@ -48,6 +49,7 @@ export function IslandPage() {
         count,
         timed,
         readMode: selectedTopic === 't1.read' ? readMode : undefined,
+        bilsemMode: subj!.id === 'bilsem' ? bilsemMode : undefined,
       },
     });
   }
@@ -58,6 +60,28 @@ export function IslandPage() {
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-6 space-y-6">
         <Mascot pose="happy" message={`${subj.place}'na hoş geldin! Konunu seç ve başla!`} size={80} />
+
+        {subj.id === 'bilsem' && (
+          <button
+            onClick={() => { playClick(); nav('/bilsem-rotation'); }}
+            className="kid-card w-full p-4 bg-gradient-to-r from-violet-100 via-sky-50 to-amber-100 border-violet-300 hover:scale-[1.01] transition cursor-pointer flex items-center justify-between gap-4 text-left"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-4xl">🔄</span>
+              <div>
+                <div className="font-black text-slate-800 text-base md:text-lg">
+                  Döndürme Atölyesi (İnteraktif Anlatım)
+                </div>
+                <div className="text-xs font-bold text-slate-600">
+                  Saat yönü, tersi, 90°/180°/270° ve iki adımlı dönüşleri çevirerek öğren!
+                </div>
+              </div>
+            </div>
+            <span className="kid-btn px-4 py-2 bg-violet-600 text-white text-xs shadow-[0_3px_0_#5b21b6] shrink-0">
+              Aç! ✨
+            </span>
+          </button>
+        )}
 
         {/* Topics */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -182,6 +206,35 @@ export function IslandPage() {
                   📜 Uzun Cümleler (&gt; 7 kelime)
                 </button>
               </div>
+            </div>
+          )}
+
+          {subj.id === 'bilsem' && (
+            <div>
+              <div className="text-sm font-black text-slate-600 mb-2">BİLSEM Modu</div>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  onClick={() => { playClick(); setBilsemMode('warmup'); }}
+                  className={`kid-btn flex-1 min-w-44 py-3 px-4 text-base ${
+                    bilsemMode === 'warmup' ? 'bg-sky-500 text-white shadow-[0_4px_0_#0369a1]' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  🌤️ Isınma Modu (Mevcut Seviye)
+                </button>
+                <button
+                  onClick={() => { playClick(); setBilsemMode('exam'); }}
+                  className={`kid-btn flex-1 min-w-44 py-3 px-4 text-base ${
+                    bilsemMode === 'exam' ? 'bg-violet-600 text-white shadow-[0_4px_0_#5b21b6]' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  🏆 Sınav Modu (Kolay • Orta • Zor)
+                </button>
+              </div>
+              {bilsemMode === 'exam' && (
+                <div className="text-xs font-bold text-violet-700 mt-2">
+                  Gerçek BİLSEM PDF tarzı karma: Analoji, Hangisi Farklı, 3×3 Fark (⊖), 270° döndürme ve 4–5 şıklı sorular! (Soru başı maks. 45 sn, 35. saniyeden sonra yumuşak uyarı sesi)
+                </div>
+              )}
             </div>
           )}
 

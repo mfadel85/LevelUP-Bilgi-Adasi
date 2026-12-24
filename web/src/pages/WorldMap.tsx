@@ -6,7 +6,7 @@ import { karmaId, subjectsForGrade } from '../../../shared/skills.ts';
 import { getStickerTheme, STICKERS } from '../../../shared/stickers.ts';
 import { Mascot } from '../components/Mascot.tsx';
 import { TopBar } from '../components/TopBar.tsx';
-import { api } from '../lib/api.ts';
+import { api, mediaUrl } from '../lib/api.ts';
 import { playCheer, playClick } from '../lib/audio.ts';
 import { t } from '../lib/i18n.ts';
 import { useAppStore } from '../store/useAppStore.ts';
@@ -71,7 +71,7 @@ export function WorldMap() {
           placeTheme
             ? placeTheme.bgGradient
             : 'linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(240,249,255,0.65) 100%)'
-        }, url(/media/seed/map/bg.jpg)`,
+        }, url(${mediaUrl('seed/map/bg.jpg')})`,
       }}
     >
       <TopBar />
@@ -162,6 +162,54 @@ export function WorldMap() {
           )}
         </div>
 
+        {/* Islands Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 my-2">
+          {allSubjects.map((subj, idx) => {
+            const enabled = activeSubjects.some((s) => s.id === subj.id);
+            const isBilsem = subj.id === 'bilsem';
+            return (
+              <motion.button
+                key={subj.id}
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.08 }}
+                whileHover={enabled ? { y: -6, scale: 1.02 } : undefined}
+                whileTap={enabled ? { scale: 0.98 } : undefined}
+                disabled={!enabled}
+                onClick={() => { playClick(); nav(`/island/${subj.id}`); }}
+                className={`kid-card p-4 flex flex-col items-center text-center gap-3 relative overflow-hidden ${
+                  enabled ? 'cursor-pointer hover:border-sky-300' : 'opacity-70 cursor-not-allowed grayscale-[30%]'
+                }`}
+              >
+                <div className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-gradient-to-br from-rose-100 via-amber-50 to-sky-100 border-2 border-white shadow-inner flex items-center justify-center">
+                  {subj.image ? (
+                    <img src={mediaUrl(subj.image)} alt={subj.place} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="flex flex-col items-center gap-1 select-none">
+                      <span className="text-6xl">{subj.emoji}</span>
+                      <span className="text-2xl">🧲 🥗</span>
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-xl font-black text-slate-800">{subj.place}</div>
+                  <div className="text-sm font-bold text-slate-500">{subj.name}</div>
+                </div>
+                {isBilsem && (
+                  <span className="px-3 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-black">
+                    🧩 Zeka Oyunları!
+                  </span>
+                )}
+                {!isBilsem && !enabled && (
+                  <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-black">
+                    {profile.grade}. sınıf için kapalı
+                  </span>
+                )}
+              </motion.button>
+            );
+          })}
+        </div>
+
         {/* Daily Habits */}
         {bootstrap.habits?.length > 0 && (
           <div className="kid-card p-4 space-y-3 bg-gradient-to-r from-teal-50/95 via-white to-amber-50/95">
@@ -222,55 +270,29 @@ export function WorldMap() {
           </div>
         )}
 
-        {/* Islands Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 my-2">
-          {allSubjects.map((subj, idx) => {
-            const enabled = activeSubjects.some((s) => s.id === subj.id);
-            const isBilsem = subj.id === 'bilsem';
-            return (
-              <motion.button
-                key={subj.id}
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.08 }}
-                whileHover={enabled ? { y: -6, scale: 1.02 } : undefined}
-                whileTap={enabled ? { scale: 0.98 } : undefined}
-                disabled={!enabled}
-                onClick={() => { playClick(); nav(`/island/${subj.id}`); }}
-                className={`kid-card p-4 flex flex-col items-center text-center gap-3 relative overflow-hidden ${
-                  enabled ? 'cursor-pointer hover:border-sky-300' : 'opacity-70 cursor-not-allowed grayscale-[30%]'
-                }`}
-              >
-                <div className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-gradient-to-br from-rose-100 via-amber-50 to-sky-100 border-2 border-white shadow-inner flex items-center justify-center">
-                  {subj.image ? (
-                    <img src={`/media/${subj.image}`} alt={subj.place} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="flex flex-col items-center gap-1 select-none">
-                      <span className="text-6xl">{subj.emoji}</span>
-                      <span className="text-2xl">🧲 🥗</span>
-                    </div>
-                  )}
+        {/* Bottom Dock */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <button
+            onClick={() => { playClick(); nav('/riddles'); }}
+            className="kid-card p-4 bg-gradient-to-r from-fuchsia-100 via-pink-50 to-amber-100 border-fuchsia-300 hover:scale-[1.01] transition cursor-pointer flex items-center justify-between gap-4 text-left sm:col-span-2"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-4xl">🤔</span>
+              <div>
+                <div className="font-black text-slate-800 text-base md:text-lg">
+                  Bilmeceler Köşesi (7 Yaş &amp; 10 Yaş)
                 </div>
-                <div>
-                  <div className="text-xl font-black text-slate-800">{subj.place}</div>
-                  <div className="text-sm font-bold text-slate-500">{subj.name}</div>
+                <div className="text-xs font-bold text-slate-600">
+                  Zorlayıcı ve eğlenceli bilmeceleri çöz, altın kazan!
                 </div>
-                {isBilsem && (
-                  <span className="px-3 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-black">
-                    🧩 Zeka Oyunları!
-                  </span>
-                )}
-                {!isBilsem && !enabled && (
-                  <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-500 text-xs font-black">
-                    {profile.grade}. sınıf için kapalı
-                  </span>
-                )}
-              </motion.button>
-            );
-          })}
+              </div>
+            </div>
+            <span className="kid-btn px-4 py-2 bg-fuchsia-500 text-white text-xs shadow-[0_3px_0_#a21caf] shrink-0">
+              Çöz! 🧩
+            </span>
+          </button>
         </div>
 
-        {/* Bottom Dock */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-auto pt-2">
           <button
             onClick={() => { playClick(); nav('/books'); }}

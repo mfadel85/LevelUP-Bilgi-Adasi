@@ -7,19 +7,20 @@ export function genAdd1(level: Level, rng: Rng): Question {
   const base = { id: genId('m1add'), skill: 'm1.add', grade: 1, difficulty: level, source: 'generator' as const };
   switch (level) {
     case 1: {
-      const a = randInt(rng, 1, 5);
-      const b = randInt(rng, 1, 5);
+      const s = randInt(rng, 10, 14);
+      const a = randInt(rng, 2, s - 2);
+      const b = s - a;
       const emoji = pick(rng, COUNT_EMOJIS);
-      const { choices, answer } = numberChoices(rng, a + b, 3, 2, 1);
+      const { choices, answer } = numberChoices(rng, s, 3, 2, 1);
       return {
         ...base, type: 'multiple_choice', prompt: 'Hepsi kaç tane?', display: `${a} + ${b} = ?`,
         visual: { kind: 'count', emoji, a, b, op: '+' }, choices, answer,
-        explanation: `${a} tane ile ${b} tane birlikte ${a + b} tane eder.`,
+        explanation: `${a} tane ile ${b} tane birlikte ${s} tane eder.`,
       };
     }
     case 2: {
-      const s = randInt(rng, 3, 10);
-      const a = randInt(rng, 1, s - 1);
+      const s = randInt(rng, 10, 16);
+      const a = randInt(rng, 2, s - 2);
       const b = s - a;
       return {
         ...base, type: 'number_input', prompt: 'Toplamı bul.', display: `${a} + ${b} = ?`, answer: s,
@@ -50,7 +51,7 @@ export function genAdd1(level: Level, rng: Rng): Question {
     default: {
       const kind = randInt(rng, 0, 2);
       if (kind === 0) {
-        const s = randInt(rng, 8, 20);
+        const s = randInt(rng, 10, 20);
         const a = randInt(rng, 1, s - 1);
         const b = s - a;
         return {
@@ -60,15 +61,15 @@ export function genAdd1(level: Level, rng: Rng): Question {
       }
       if (kind === 1) {
         let a = 0, b = 0, c = 0;
-        do { a = randInt(rng, 1, 9); b = randInt(rng, 1, 9); c = randInt(rng, 1, 9); } while (a + b + c > 20);
+        do { a = randInt(rng, 1, 9); b = randInt(rng, 1, 9); c = randInt(rng, 1, 9); } while (a + b + c < 10 || a + b + c > 20);
         return {
           ...base, type: 'number_input', prompt: 'Üç sayıyı topla.', display: `${a} + ${b} + ${c} = ?`, answer: a + b + c,
           explanation: `${a} + ${b} = ${a + b}, sonra ${a + b} + ${c} = ${a + b + c}.`,
         };
       }
       const { noun, emoji } = pick(rng, COUNT_NOUNS);
-      const a = randInt(rng, 3, 12);
-      const b = randInt(rng, 2, 20 - a);
+      const a = randInt(rng, 5, 12);
+      const b = randInt(rng, Math.max(2, 10 - a), 20 - a);
       const tpl = pick(rng, [
         `Sepette ${a} ${noun} var. ${b} ${noun} daha ekledik. Şimdi sepette kaç ${noun} var?`,
         `Masada ${a} ${noun} vardı. Annem ${b} ${noun} daha koydu. Masada kaç ${noun} oldu?`,
@@ -88,7 +89,7 @@ export function genSub1(level: Level, rng: Rng): Question {
   const base = { id: genId('m1sub'), skill: 'm1.sub', grade: 1, difficulty: level, source: 'generator' as const };
   switch (level) {
     case 1: {
-      const a = randInt(rng, 3, 8);
+      const a = randInt(rng, 10, 14);
       const b = randInt(rng, 1, a - 1);
       const emoji = pick(rng, COUNT_EMOJIS);
       const { choices, answer } = numberChoices(rng, a - b, 3, 2, 0);
@@ -99,7 +100,7 @@ export function genSub1(level: Level, rng: Rng): Question {
       };
     }
     case 2: {
-      const a = randInt(rng, 4, 10);
+      const a = randInt(rng, 10, 16);
       const b = randInt(rng, 1, a - 1);
       return {
         ...base, type: 'number_input', prompt: 'Farkı bul.', display: `${a} - ${b} = ?`, answer: a - b,
@@ -126,7 +127,7 @@ export function genSub1(level: Level, rng: Rng): Question {
     default: {
       const kind = randInt(rng, 0, 2);
       if (kind === 0) {
-        const a = randInt(rng, 8, 20);
+        const a = randInt(rng, 10, 20);
         const c = randInt(rng, 1, a - 1);
         const b = a - c;
         return {
@@ -135,14 +136,14 @@ export function genSub1(level: Level, rng: Rng): Question {
         };
       }
       if (kind === 1) {
-        const c = randInt(rng, 2, 12);
-        const b = randInt(rng, 2, 20 - c);
+        const c = randInt(rng, 3, 12);
+        const b = randInt(rng, Math.max(2, 10 - c), 20 - c);
         return {
           ...base, type: 'number_input', prompt: 'Kutudaki sayı kaç olmalı?', display: `☐ - ${b} = ${c}`, answer: b + c,
           explanation: `${c} + ${b} = ${b + c}. Kontrol: ${b + c} - ${b} = ${c}.`,
         };
       }
-      const a = randInt(rng, 8, 20);
+      const a = randInt(rng, 10, 20);
       const b = randInt(rng, 2, a - 1);
       const t = randInt(rng, 0, 2);
       let tpl: string;

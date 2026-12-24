@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Bilgi Ormanı</string>
+    <string name="title_activity_main">Bilgi Ormanı</string>
+    <string name="package_name">quest.kpitracker.altinyildiz</string>
+    <string name="custom_url_scheme">quest.kpitracker.altinyildiz</string>
+</resources>

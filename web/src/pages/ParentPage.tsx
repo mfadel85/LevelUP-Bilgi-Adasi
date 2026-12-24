@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SKILLS, skillsFor } from '../../../shared/skills.ts';
-import type { Habit, Level, Prize, Profile, Question, Redemption } from '../../../shared/types.ts';
+import type { Habit, Level, Prize, Profile, Question, Redemption, SchoolExamAward } from '../../../shared/types.ts';
+import { KidPinModal } from '../components/KidPinModal.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { api, mediaUrl } from '../lib/api.ts';
 import { useAppStore } from '../store/useAppStore.ts';
@@ -26,6 +27,7 @@ export function ParentPage() {
   // Prizes & Habits state
   const [prizes, setPrizes] = useState<Prize[]>([]);
   const [redemptions, setRedemptions] = useState<(Redemption & { profileName: string })[]>([]);
+  const [editingPrizeId, setEditingPrizeId] = useState<string | null>(null);
   const [prizeTitle, setPrizeTitle] = useState('');
   const [prizeEmoji, setPrizeEmoji] = useState('🎁');
   const [prizeCost, setPrizeCost] = useState(300);
@@ -36,6 +38,16 @@ export function ParentPage() {
   const [habitEmoji, setHabitEmoji] = useState('✨');
   const [habitPuan, setHabitPuan] = useState(100);
   const [habitDailyTarget, setHabitDailyTarget] = useState(1);
+  const [habitLogDate, setHabitLogDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [habitLogs, setHabitLogs] = useState<Record<string, Record<string, number>>>({});
+  const [busyHabitLog, setBusyHabitLog] = useState<string | null>(null);
+  const [pinProfile, setPinProfile] = useState<Profile | null>(null);
+  const [confirmDeleteProfile, setConfirmDeleteProfile] = useState<Profile | null>(null);
+  const [schoolAwards, setSchoolAwards] = useState<SchoolExamAward[]>([]);
+  const [saProfileId, setSaProfileId] = useState('');
+  const [saKind, setSaKind] = useState<'school' | 'deneme'>('school');
+  const [saTitle, setSaTitle] = useState('');
+  const [saStars, setSaStars] = useState(100);
 
   // Password, Add Child & Family Goal state
   const [newPw, setNewPw] = useState('');
@@ -69,12 +81,17 @@ export function ParentPage() {
 
   useEffect(() => {
     if (!parentMode || tab !== 'prizes') return;
-    Promise.all([api.listPrizes(), api.listRedemptions(), api.listHabits()]).then(([p, r, h]) => {
+    Promise.all([api.listPrizes(), api.listRedemptions(), api.listHabits(), api.getHabitLogs(habitLogDate), api.listSchoolAwards()]).then(([p, r, h, hl, sa]) => {
       setPrizes(p);
       setRedemptions(r);
       setHabits(h);
+      setHabitLogs(hl.logs);
+      setSchoolAwards(sa);
+      if (!saProfileId && bootstrap?.profiles?.[0]?.id) {
+        setSaProfileId(bootstrap.profiles[0].id);
+      }
     });
-  }, [parentMode, tab]);
+  }, [parentMode, tab, habitLogDate]);
 
   if (!parentMode) {
     return (
@@ -165,8 +182,19 @@ export function ParentPage() {
   async function addPrize(e: React.FormEvent) {
     e.preventDefault();
     if (!prizeTitle.trim()) return;
-    await api.savePrize({ title: prizeTitle.trim(), emoji: prizeEmoji || '🎁', cost: prizeCost, starCost: prizeStarCost, active: true });
+    const existing = editingPrizeId ? prizes.find((x) => x.id === editingPrizeId) : undefined;
+    await api.savePrize({
+      id: editingPrizeId ?? undefined,
+      title: prizeTitle.trim(),
+      emoji: prizeEmoji || '🎁',
+      cost: prizeCost,
+      starCost: prizeStarCost,
+      active: existing ? existing.active : true,
+    });
+    setEditingPrizeId(null);
     setPrizeTitle('');
+    setPrizeEmoji('🎁');
+    setPrizeCost(300);
     setPrizeStarCost(0);
     setPrizes(await api.listPrizes());
     await init();
@@ -216,14 +244,9 @@ export function ParentPage() {
                   <div className="flex items-center justify-between">
                     <div className="font-black text-lg">{p.name} ({p.grade}. Sınıf)</div>
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-amber-700">🪙 {p.puan} • XP {p.xp}</span>
+                      <span className="text-sm font-bold text-amber-700">🪙 {p.puan} • ⭐ {p.habitStars ?? 0} • XP {p.xp}</span>
                       <button
-                        onClick={async () => {
-                          if (!confirm(`${p.name} profilini silmek istediğine emin misin?`)) return;
-                          await api.deleteProfile(p.id);
-                          await init();
-                          setStatusMsg(`${p.name} silindi.`);
-                        }}
+                        onClick={() => setConfirmDeleteProfile(p)}
                         className="text-xs text-rose-500 hover:text-rose-700 font-black px-2 py-1"
                         title="Profili sil"
                       >
@@ -261,6 +284,19 @@ export function ParentPage() {
                     />
                     Soruları otomatik sesli oku (TTS)
                   </label>
+
+                  <div className="flex items-center justify-between rounded-2xl bg-violet-50 border border-violet-200 px-3.5 py-2.5 text-sm">
+                    <span className="font-bold text-violet-900">
+                      {p.hasKidPin ? '🔒 Resimli şifre aktif' : '🔓 Resimli şifre yok'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPinProfile(p)}
+                      className="kid-btn px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs"
+                    >
+                      {p.hasKidPin ? 'Şifreyi Düzenle' : 'Şifre Koy'}
+                    </button>
+                  </div>
 
                   <div className="grid grid-cols-2 gap-2 text-sm">
                     <label className="font-bold text-slate-600">
@@ -558,27 +594,76 @@ export function ParentPage() {
                 <span className="text-sm">⭐</span>
                 <input type="number" min={0} value={prizeStarCost} onChange={(e) => setPrizeStarCost(Math.max(0, Number(e.target.value)))} title="Yıldız maliyeti" className="w-20 px-2.5 py-2 rounded-xl border border-slate-300 text-sm" />
               </div>
-              <button type="submit" className="kid-btn px-4 py-2 bg-emerald-600 text-white text-sm">Ödül Ekle</button>
+              <button type="submit" className="kid-btn px-4 py-2 bg-emerald-600 text-white text-sm">
+                {editingPrizeId ? 'Kaydet' : 'Ödül Ekle'}
+              </button>
+              {editingPrizeId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPrizeId(null);
+                    setPrizeTitle('');
+                    setPrizeEmoji('🎁');
+                    setPrizeCost(300);
+                    setPrizeStarCost(0);
+                  }}
+                  className="kid-btn px-3 py-2 bg-slate-200 text-slate-700 text-sm"
+                >
+                  İptal
+                </button>
+              )}
             </form>
 
             <div className="kid-card p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
               {prizes.map((p) => (
-                <div key={p.id} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold">
-                  <span>
+                <div key={p.id} className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 px-4 py-2.5 text-sm font-bold">
+                  <span className="truncate">
                     {p.emoji} {p.title} (
                     {[p.cost > 0 ? `${p.cost} 🪙` : '', (p.starCost ?? 0) > 0 ? `${p.starCost} ⭐` : ''].filter(Boolean).join(' + ')}
                     )
                   </span>
-                  <button
-                    onClick={async () => {
-                      await api.savePrize({ ...p, active: !p.active });
-                      setPrizes(await api.listPrizes());
-                      await init();
-                    }}
-                    className={`px-3 py-1 rounded-full text-xs ${p.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}`}
-                  >
-                    {p.active ? 'Aktif' : 'Pasif'}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => {
+                        setEditingPrizeId(p.id);
+                        setPrizeTitle(p.title);
+                        setPrizeEmoji(p.emoji);
+                        setPrizeCost(p.cost);
+                        setPrizeStarCost(p.starCost ?? 0);
+                      }}
+                      className="px-2.5 py-1 rounded-full text-xs bg-sky-100 text-sky-700 hover:bg-sky-200"
+                    >
+                      Düzenle
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await api.savePrize({ ...p, active: !p.active });
+                        setPrizes(await api.listPrizes());
+                        await init();
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-xs ${p.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'}`}
+                    >
+                      {p.active ? 'Aktif' : 'Pasif'}
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await api.deletePrize(p.id);
+                        if (editingPrizeId === p.id) {
+                          setEditingPrizeId(null);
+                          setPrizeTitle('');
+                          setPrizeEmoji('🎁');
+                          setPrizeCost(300);
+                          setPrizeStarCost(0);
+                        }
+                        setPrizes(await api.listPrizes());
+                        await init();
+                      }}
+                      className="px-2 py-1 rounded-full text-xs bg-rose-100 text-rose-700 hover:bg-rose-200"
+                      title="Sil"
+                    >
+                      🗑️
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -676,6 +761,185 @@ export function ParentPage() {
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div className="kid-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-black text-slate-800">📋 Çocukların Alışkanlık Kayıtları</h3>
+                  <p className="text-xs font-bold text-slate-500">
+                    Yanlışlıkla tıklanan alışkanlıkları buradan düzeltebilirsin; yıldız (⭐) ve XP otomatik güncellenir.
+                  </p>
+                </div>
+                <input
+                  type="date"
+                  value={habitLogDate}
+                  onChange={(e) => setHabitLogDate(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 text-sm font-bold bg-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {bootstrap?.profiles.map((p) => (
+                  <div key={p.id} className="rounded-2xl bg-slate-50 p-4 space-y-2 border border-slate-200">
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-slate-800">{p.name} ({p.grade}. Sınıf)</span>
+                      <span className="text-xs font-black text-violet-700">⭐ {p.habitStars ?? 0}</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {habits.filter((h) => h.active).map((h) => {
+                        const target = h.dailyTarget ?? 1;
+                        const count = habitLogs[p.id]?.[h.id] ?? 0;
+                        const key = `${p.id}:${h.id}`;
+                        const updateCount = async (nextCount: number) => {
+                          setBusyHabitLog(key);
+                          try {
+                            const res = await api.setHabitLogCount({ profileId: p.id, habitId: h.id, date: habitLogDate, count: nextCount });
+                            setHabitLogs((prev) => ({
+                              ...prev,
+                              [p.id]: { ...(prev[p.id] ?? {}), [h.id]: res.count },
+                            }));
+                            await Promise.all([init(), refreshProfile()]);
+                            const sign = res.deltaStars > 0 ? `+${res.deltaStars}` : `${res.deltaStars}`;
+                            setStatusMsg(`${p.name} • ${h.title}: ${res.count}/${target}${res.deltaStars !== 0 ? ` (${sign} ⭐)` : ''}`);
+                          } finally {
+                            setBusyHabitLog(null);
+                          }
+                        };
+                        return (
+                          <div key={h.id} className="flex items-center justify-between gap-2 bg-white rounded-xl px-3 py-1.5 text-xs font-bold border border-slate-100">
+                            <span className="truncate">{h.emoji} {h.title}</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                disabled={count <= 0 || busyHabitLog === key}
+                                onClick={() => updateCount(count - 1)}
+                                className="w-6 h-6 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-black disabled:opacity-35 cursor-pointer"
+                                title="Azalt"
+                              >
+                                −
+                              </button>
+                              <span className={`min-w-[34px] text-center font-black ${count >= target ? 'text-emerald-700' : 'text-slate-700'}`}>
+                                {count}/{target}
+                              </span>
+                              <button
+                                disabled={count >= target || busyHabitLog === key}
+                                onClick={() => updateCount(count + 1)}
+                                className="w-6 h-6 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-black disabled:opacity-35 cursor-pointer"
+                                title="Artır"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="kid-card p-5 space-y-4">
+              <div>
+                <h3 className="font-black text-slate-800">🏅 Okul &amp; Deneme Sınavı Ödülü (100 / Tam Puan)</h3>
+                <p className="text-xs font-bold text-slate-500">
+                  Okul sınavında 100 alınca <b>+100 ⭐</b>, birden fazla dersi kapsayan Deneme sınavında tam puan alınca <b>+500 ⭐</b> ver!
+                </p>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const pid = saProfileId || bootstrap?.profiles?.[0]?.id;
+                  if (!pid || !saTitle.trim()) return;
+                  const res = await api.addSchoolAward({
+                    profileId: pid,
+                    title: saTitle.trim(),
+                    kind: saKind,
+                    stars: saStars,
+                  });
+                  setSaTitle('');
+                  setSchoolAwards(await api.listSchoolAwards());
+                  await Promise.all([init(), refreshProfile()]);
+                  const pName = bootstrap?.profiles.find((x) => x.id === pid)?.name ?? '';
+                  setStatusMsg(`${pName} için +${res.stars} ⭐ sınav ödülü eklendi!`);
+                }}
+                className="space-y-3"
+              >
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setSaKind('school'); setSaStars(100); }}
+                    className={`kid-btn px-3.5 py-2 text-xs ${saKind === 'school' ? 'bg-sky-500 text-white shadow-[0_3px_0_#0369a1]' : 'bg-slate-100 text-slate-700'}`}
+                  >
+                    📝 Okul Sınavı (+100 ⭐)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setSaKind('deneme'); setSaStars(500); }}
+                    className={`kid-btn px-3.5 py-2 text-xs ${saKind === 'deneme' ? 'bg-violet-600 text-white shadow-[0_3px_0_#5b21b6]' : 'bg-slate-100 text-slate-700'}`}
+                  >
+                    🏆 Deneme Sınavı (+500 ⭐)
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={saProfileId || bootstrap?.profiles?.[0]?.id || ''}
+                    onChange={(e) => setSaProfileId(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold bg-white"
+                  >
+                    {bootstrap?.profiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.grade}. Sınıf)</option>
+                    ))}
+                  </select>
+                  <input
+                    value={saTitle}
+                    onChange={(e) => setSaTitle(e.target.value)}
+                    placeholder={saKind === 'deneme' ? 'Sınav adı (ör: 1. Genel Deneme)' : 'Sınav adı (ör: Matematik 1. Yazılı)'}
+                    className="flex-1 min-w-44 px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                  />
+                  <div className="flex items-center gap-1">
+                    <span className="text-sm">⭐</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={saStars}
+                      onChange={(e) => setSaStars(Math.max(1, Number(e.target.value)))}
+                      className="w-20 px-2.5 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                      title="Verilecek yıldız"
+                    />
+                  </div>
+                  <button type="submit" className="kid-btn px-4 py-2 bg-amber-400 hover:bg-amber-500 text-amber-950 text-sm shadow-[0_3px_0_#d97706]">
+                    Yıldız Ver ⭐
+                  </button>
+                </div>
+              </form>
+
+              {schoolAwards.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                  <div className="text-xs font-black text-slate-500">Verilen Sınav Ödülleri</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {schoolAwards.map((a) => (
+                      <div key={a.id} className="flex items-center justify-between gap-2 rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2 text-xs font-bold">
+                        <span className="truncate">
+                          {a.kind === 'deneme' ? '🏆' : '📝'} <b>{a.profileName}</b>: {a.title} (+{a.stars} ⭐)
+                        </span>
+                        <button
+                          onClick={async () => {
+                            await api.deleteSchoolAward(a.id);
+                            setSchoolAwards(await api.listSchoolAwards());
+                            await Promise.all([init(), refreshProfile()]);
+                            setStatusMsg(`${a.title} ödülü geri alındı (-${a.stars} ⭐).`);
+                          }}
+                          className="px-2 py-0.5 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 shrink-0"
+                          title="Ödülü geri al"
+                        >
+                          🗑️
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -796,6 +1060,54 @@ export function ParentPage() {
           </div>
         )}
       </main>
+
+      {pinProfile && (
+        <KidPinModal
+          profile={pinProfile}
+          mode="set"
+          onClose={() => setPinProfile(null)}
+          onSuccess={async () => {
+            const name = pinProfile.name;
+            setPinProfile(null);
+            await init();
+            setStatusMsg(`${name} için resimli şifre güncellendi!`);
+          }}
+        />
+      )}
+
+      {confirmDeleteProfile && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="kid-card bg-white w-full max-w-sm p-6 space-y-4 text-center">
+            <div className="text-4xl">🗑️</div>
+            <div className="text-lg font-black text-slate-800">
+              {confirmDeleteProfile.name} profilini silmek istediğine emin misin?
+            </div>
+            <div className="text-xs font-bold text-slate-500">
+              Bu işlem geri alınamaz; tüm puan, yıldız ve ilerleme silinir.
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setConfirmDeleteProfile(null)}
+                className="kid-btn flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm"
+              >
+                Vazgeç
+              </button>
+              <button
+                onClick={async () => {
+                  const p = confirmDeleteProfile;
+                  setConfirmDeleteProfile(null);
+                  await api.deleteProfile(p.id);
+                  await init();
+                  setStatusMsg(`${p.name} silindi.`);
+                }}
+                className="kid-btn flex-1 py-2.5 bg-rose-500 hover:bg-rose-600 text-white text-sm shadow-[0_4px_0_#be123c]"
+              >
+                Evet, Sil
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
