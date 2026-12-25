@@ -135,7 +135,7 @@ export function RiddlesPage() {
             <span>{age} Yaş İlerlemesi</span>
             <span>{solvedCount} / {list.length} çözüldü</span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
             {list.map((r, i) => {
               const solved = solvedSet.has(r.id);
               const active = i === safeIdx;
@@ -176,7 +176,9 @@ export function RiddlesPage() {
           </div>
 
           <div className="text-center space-y-3 py-2">
-            <div className="text-6xl select-none">{current.emoji}</div>
+            <div className="text-6xl select-none">
+              {age === 10 && picked !== current.answer && !isAlreadySolved ? '🤔' : current.emoji}
+            </div>
             <p className="text-xl md:text-2xl font-black text-slate-800 leading-snug">
               {current.prompt}
             </p>

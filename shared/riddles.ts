@@ -1,3 +1,5 @@
+import { RIDDLES_10_EXTRA } from './riddles_extra.ts';
+
 export interface Riddle {
   id: string;
   age: 7 | 10;
@@ -464,6 +466,7 @@ export const RIDDLES: Riddle[] = [
     answer: 2,
     explanation: 'İlk 7 günde her gün net 1 m ilerleyerek 7 m\'ye ulaşır. 8. gün gündüz 3 m tırmanınca 10 m\'ye ulaşıp dışarı çıkar!',
   },
+  ...RIDDLES_10_EXTRA,
 ];
 
 export function riddleReward(age: 7 | 10): number {
