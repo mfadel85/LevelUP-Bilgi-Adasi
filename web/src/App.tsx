@@ -12,6 +12,7 @@ import { HistoryPage } from './pages/HistoryPage.tsx';
 import { IslandPage } from './pages/IslandPage.tsx';
 import { MistakesPage } from './pages/MistakesPage.tsx';
 import { ParentPage } from './pages/ParentPage.tsx';
+import { PetPage } from './pages/PetPage.tsx';
 import { PrizesPage } from './pages/PrizesPage.tsx';
 import { ResultsPage } from './pages/ResultsPage.tsx';
 import { RiddlesPage } from './pages/RiddlesPage.tsx';
@@ -59,6 +60,7 @@ export function App() {
         <Route path="/badges" element={<BadgesPage />} />
         <Route path="/prizes" element={<PrizesPage />} />
         <Route path="/riddles" element={<RiddlesPage />} />
+        <Route path="/pet" element={<PetPage />} />
         <Route path="/bilsem-rotation" element={<RotationLabPage />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/mistakes" element={<MistakesPage />} />

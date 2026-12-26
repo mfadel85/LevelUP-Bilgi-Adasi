@@ -94,6 +94,12 @@ export function playGentleBeep() {
   tone(660, 0.09, 'sine', 0.055);
 }
 
+export function playLastSecondAlarm() {
+  tone(880, 0.14, 'triangle', 0.17, 0);
+  tone(1046.5, 0.22, 'triangle', 0.18, 0.12);
+  if (isNative()) Haptics.notification({ type: NotificationType.Warning }).catch(() => {});
+}
+
 // Soft lullaby-like background melody loop
 const MELODY = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880, 698.46];
 let step = 0;

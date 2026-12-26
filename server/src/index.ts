@@ -8,9 +8,20 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { unzipSync, zipSync } from 'fflate';
 import { BADGES, evaluateBadges } from '../../shared/badges.ts';
+import {
+  adoptCostFor,
+  defaultPetCompanion,
+  getActivePet,
+  getSpeciesDef,
+  PET_ACCESSORIES,
+  PET_FEED_COST,
+  PET_HABITATS,
+  PET_SPECIES,
+  petStageForXp,
+} from '../../shared/pets.ts';
 import { riddleReward, RIDDLES } from '../../shared/riddles.ts';
 import { levelForXp, scoreExam, startLevel, updateMastery } from '../../shared/engine.ts';
-import { defaultRng, genBilsemExam, generate, hasGenerator } from '../../shared/generators/index.ts';
+import { defaultRng, genBilsemExam, generate, hasGenerator, pickFullExamStage, signature } from '../../shared/generators/index.ts';
 import { DEFAULT_AVATAR_TALYA, SHOP_ITEMS, starterItemIds } from '../../shared/shop.ts';
 import { SKILLS, SUBJECTS } from '../../shared/skills.ts';
 import { drawStickerPack, STICKERS } from '../../shared/stickers.ts';
@@ -23,6 +34,9 @@ import type {
   Habit,
   Level,
   MasteryRow,
+  PetAccessory,
+  PetHabitat,
+  PetSpecies,
   Prize,
   Profile,
   ProfileSettings,
@@ -171,11 +185,51 @@ function getProfileState(profileId: string) {
   return { profile, mastery: masteryRows, ownedItems, earnedBadges, ownedStickers, redemptions, history, mistakeCount, completedHabitsToday, habitProgressToday, books };
 }
 
+function awardPetProgress(profileId: string, deltaXp: number, deltaHunger = 0, deltaHappy = 0) {
+  const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(profileId) as { settings_json: string } | undefined;
+  if (!row) return { awardedPetXp: 0, evolved: false, newStage: 1 };
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  const active = getActivePet(settings.pet);
+  if (!active || !settings.pet) {
+    settings.pendingPetXp = (settings.pendingPetXp ?? 0) + deltaXp;
+    db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
+    return { awardedPetXp: deltaXp, evolved: false, newStage: 1 };
+  }
+  const prevStage = petStageForXp(active.xp);
+  active.xp += deltaXp;
+  active.hunger = Math.max(0, Math.min(100, (active.hunger ?? 80) + deltaHunger));
+  active.happiness = Math.max(0, Math.min(100, (active.happiness ?? 80) + deltaHappy));
+  settings.pet.pets[active.species] = active;
+  db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
+  const newStage = petStageForXp(active.xp);
+  return { awardedPetXp: deltaXp, evolved: newStage > prevStage, newStage };
+}
+
 // =====================================================================
 // Kid / Public API
 // =====================================================================
 
-app.get('/api/health', async () => ({ ok: true }));
+const PKG_VERSION: string = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')).version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
+
+app.get('/api/health', async (_req, reply) => {
+  try {
+    db.prepare('SELECT 1 AS ok').get();
+    return { ok: true, db: 'ok' };
+  } catch (err) {
+    return reply.code(503).send({ ok: false, db: 'error', error: (err as Error).message });
+  }
+});
+
+app.get('/api/version', async () => ({
+  version: PKG_VERSION,
+  commit: process.env.APP_COMMIT || null,
+}));
 
 app.get('/api/bootstrap', async () => {
   const profiles = (db.prepare('SELECT * FROM profiles ORDER BY created_at ASC').all() as any[]).map(rowToProfile);
@@ -234,18 +288,36 @@ app.post<{ Params: { id: string }; Body: { pin?: string[] } }>('/api/profiles/:i
   return { ok: true };
 });
 
-app.post<{ Body: { profileId: string; skill: string; level?: number; seenIds?: string[]; readMode?: 'normal' | 'long'; bilsemMode?: 'warmup' | 'exam' } }>('/api/exam/next', async (req, reply) => {
-  const { profileId, skill, seenIds = [], readMode, bilsemMode } = req.body;
+app.post<{
+  Body: {
+    profileId: string;
+    skill: string;
+    level?: number;
+    seenIds?: string[];
+    seenSigs?: string[];
+    readMode?: 'normal' | 'long';
+    bilsemMode?: 'warmup' | 'exam' | 'full';
+    qIndex?: number;
+    totalCount?: number;
+  };
+}>('/api/exam/next', async (req, reply) => {
+  const { profileId, skill, seenIds = [], seenSigs = [], readMode, bilsemMode, qIndex = 0, totalCount = 10 } = req.body;
   const mRow = db.prepare('SELECT level, override FROM mastery WHERE profile_id = ? AND skill = ?').get(profileId, skill) as { level: number; override: number | null } | undefined;
   const lvl = (req.body.level ? Math.max(1, Math.min(5, Math.round(req.body.level))) : startLevel(mRow?.level, mRow?.override)) as Level;
 
-  if (skill.startsWith('b1.') && bilsemMode === 'exam') {
-    const q = genBilsemExam(skill, lvl, defaultRng);
+  if (skill.startsWith('b1.') && (bilsemMode === 'exam' || bilsemMode === 'full')) {
+    const forcedStage = bilsemMode === 'full' ? pickFullExamStage(qIndex, totalCount) : undefined;
+    const seenSigSet = new Set(seenSigs);
+    let q = genBilsemExam(skill, lvl, defaultRng, forcedStage);
+    for (let i = 0; i < 25 && seenSigSet.has(signature(q)); i++) {
+      q = genBilsemExam(skill, lvl, defaultRng, forcedStage);
+    }
     return { question: q, level: q.difficulty };
   }
 
   if (hasGenerator(skill)) {
-    const q = generate(skill, lvl, new Set(seenIds));
+    const combinedSeen = new Set([...seenIds, ...seenSigs]);
+    const q = generate(skill, lvl, combinedSeen);
     return { question: q, level: lvl };
   }
 
@@ -422,6 +494,9 @@ app.post<{ Body: ExamSubmission }>('/api/exam/submit', async (req, reply) => {
   db.prepare('UPDATE profiles SET puan = ?, xp = ?, streak_days = ?, last_active_date = ?, daily_completed_date = ? WHERE id = ?')
     .run(puanBalance, xpAfter, nextStreak, today, dailyDate, sub.profileId);
 
+  const petXpGain = Math.max(15, score.stars * 12 + (isDailyValid ? 15 : 0));
+  awardPetProgress(sub.profileId, petXpGain, 5, 10);
+
   const reward: ExamReward = {
     examId,
     stars: score.stars,
@@ -520,7 +595,16 @@ app.post<{ Body: { profileId: string; riddleId: string } }>('/api/riddles/solve'
   }
 
   settings.solvedRiddles = [...solved, riddleId];
-  const reward = riddleReward(riddle.age);
+  const reward = riddleReward(riddle.age, riddle.mode);
+  const petXp = riddle.mode === 'fill' ? 14 : 10;
+  const active = getActivePet(settings.pet);
+  if (active && settings.pet) {
+    active.xp += petXp;
+    active.happiness = Math.min(100, (active.happiness ?? 80) + 6);
+    settings.pet.pets[active.species] = active;
+  } else {
+    settings.pendingPetXp = (settings.pendingPetXp ?? 0) + petXp;
+  }
   db.prepare('UPDATE profiles SET settings_json = ?, puan = puan + ?, xp = xp + ? WHERE id = ?').run(
     JSON.stringify(settings),
     reward,
@@ -531,7 +615,7 @@ app.post<{ Body: { profileId: string; riddleId: string } }>('/api/riddles/solve'
   fg.current += reward;
   setSetting(db, 'familyGoal', JSON.stringify(fg));
 
-  return { state: getProfileState(profileId), alreadySolved: false, awardedPuan: reward };
+  return { state: getProfileState(profileId), alreadySolved: false, awardedPuan: reward, awardedPetXp: petXp };
 });
 
 app.post<{ Body: { profileId: string; prizeId: string } }>('/api/prizes/request', async (req, reply) => {
@@ -986,7 +1070,8 @@ app.post<{ Body: { profileId: string; habitId: string } }>('/api/habits/complete
   fg.current += habit.puan;
   setSetting(db, 'familyGoal', JSON.stringify(fg));
 
-  return { state: getProfileState(profileId), awardedPuan: habit.puan, awardedStars: habit.puan };
+  const petRes = awardPetProgress(profileId, 25, 10, 15);
+  return { state: getProfileState(profileId), awardedPuan: habit.puan, awardedStars: habit.puan, awardedPetXp: petRes.awardedPetXp };
 });
 
 app.get('/api/parent/habits', { preHandler: parentOnly }, async () => {
@@ -1151,7 +1236,153 @@ app.post<{ Params: { id: string }; Body: { profileId: string; pages: number } }>
   fg.current += awardedPuan;
   setSetting(db, 'familyGoal', JSON.stringify(fg));
 
+  awardPetProgress(profileId, 5 + (finishedBook ? 25 : 0), 5, 10);
   return { state: getProfileState(profileId), awardedPuan, pagesRead, finishedBook };
+});
+
+// ================= Pet Companion Routes =================
+
+app.post<{ Body: { profileId: string; species: PetSpecies; name?: string } }>('/api/pet/adopt', async (req, reply) => {
+  const { profileId, species, name } = req.body ?? {};
+  if (!PET_SPECIES.some((s) => s.id === species)) {
+    return reply.code(400).send({ error: 'Geçersiz evcil dost türü.' });
+  }
+  const row = db.prepare('SELECT puan, settings_json FROM profiles WHERE id = ?').get(profileId) as { puan: number; settings_json: string } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  if (settings.pet?.pets?.[species]) {
+    settings.pet.activeSpecies = species;
+    db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
+    return { state: getProfileState(profileId), cost: 0, alreadyOwned: true };
+  }
+
+  const cost = adoptCostFor(settings.pet);
+  if (row.puan < cost) {
+    return reply.code(400).send({ error: `Yeni yumurta sahiplenmek için ${cost} 🪙 gerekiyor.` });
+  }
+
+  const bonusXp = !settings.pet ? (settings.pendingPetXp ?? 0) : 0;
+  const nextPet = defaultPetCompanion(species, name, bonusXp);
+  settings.pet = {
+    activeSpecies: species,
+    pets: { ...(settings.pet?.pets ?? {}), [species]: nextPet },
+    lastFreeTreatDate: settings.pet?.lastFreeTreatDate,
+    dailyCuddleDate: settings.pet?.dailyCuddleDate,
+    dailyCuddles: settings.pet?.dailyCuddles,
+    dailyPlayDate: settings.pet?.dailyPlayDate,
+  };
+  settings.pendingPetXp = 0;
+
+  db.prepare('UPDATE profiles SET puan = puan - ?, settings_json = ? WHERE id = ?').run(cost, JSON.stringify(settings), profileId);
+  return { state: getProfileState(profileId), cost, alreadyOwned: false };
+});
+
+app.post<{ Body: { profileId: string; species: PetSpecies } }>('/api/pet/select', async (req, reply) => {
+  const { profileId, species } = req.body ?? {};
+  const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(profileId) as { settings_json: string } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  if (!settings.pet?.pets?.[species]) {
+    return reply.code(400).send({ error: 'Bu dost henüz sahiplenilmemiş.' });
+  }
+  settings.pet.activeSpecies = species;
+  db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
+  return { state: getProfileState(profileId) };
+});
+
+app.post<{ Body: { profileId: string; action: 'free_treat' | 'feed' | 'cuddle' | 'play' } }>('/api/pet/care', async (req, reply) => {
+  const { profileId, action } = req.body ?? {};
+  const row = db.prepare('SELECT puan, settings_json FROM profiles WHERE id = ?').get(profileId) as { puan: number; settings_json: string } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  const active = getActivePet(settings.pet);
+  if (!active || !settings.pet) {
+    return reply.code(400).send({ error: 'Önce bir yumurta seçmelisin!' });
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const prevStage = petStageForXp(active.xp);
+  let cost = 0;
+  let deltaXp = 0;
+  let message = '';
+
+  if (action === 'free_treat') {
+    if (settings.pet.lastFreeTreatDate === today) {
+      return reply.code(400).send({ error: 'Bugünkü ücretsiz mamanı zaten verdin! Yarın tekrar alabilirsin.' });
+    }
+    settings.pet.lastFreeTreatDate = today;
+    deltaXp = 20;
+    active.hunger = Math.min(100, (active.hunger ?? 80) + 25);
+    active.happiness = Math.min(100, (active.happiness ?? 80) + 15);
+    message = `${active.name} ücretsiz mamasına bayıldı! +20 XP 🍎`;
+  } else if (action === 'feed') {
+    cost = PET_FEED_COST;
+    if (row.puan < cost) {
+      return reply.code(400).send({ error: `Yıldız Çileği için ${cost} 🪙 gerekiyor.` });
+    }
+    deltaXp = 30;
+    active.hunger = Math.min(100, (active.hunger ?? 80) + 35);
+    active.happiness = Math.min(100, (active.happiness ?? 80) + 20);
+    message = `Nefis Yıldız Çileği! ${active.name} çok güçlendi! +30 XP 🍓`;
+  } else if (action === 'cuddle') {
+    const usedToday = settings.pet.dailyCuddleDate === today ? (settings.pet.dailyCuddles ?? 0) : 0;
+    const giveXp = usedToday < 3;
+    settings.pet.dailyCuddleDate = today;
+    settings.pet.dailyCuddles = usedToday + 1;
+    deltaXp = giveXp ? 6 : 0;
+    active.happiness = Math.min(100, (active.happiness ?? 80) + 12);
+    const quoteList = getSpeciesDef(active.species).quotes;
+    const quote = quoteList[usedToday % quoteList.length];
+    message = giveXp ? `${quote} (+6 XP 💕)` : `${quote} 💕`;
+  } else if (action === 'play') {
+    const playedToday = settings.pet.dailyPlayDate === today;
+    settings.pet.dailyPlayDate = today;
+    deltaXp = playedToday ? 0 : 15;
+    active.hunger = Math.max(20, (active.hunger ?? 80) - 5);
+    active.happiness = Math.min(100, (active.happiness ?? 80) + 25);
+    message = playedToday ? `${active.name} zıp zıp oynadı! 🎾` : `${active.name} oyunla çok eğlendi! +15 XP 🎾`;
+  } else {
+    return reply.code(400).send({ error: 'Geçersiz bakım işlemi.' });
+  }
+
+  active.xp += deltaXp;
+  settings.pet.pets[active.species] = active;
+  const newStage = petStageForXp(active.xp);
+  const evolved = newStage > prevStage;
+
+  db.prepare('UPDATE profiles SET puan = puan - ?, settings_json = ? WHERE id = ?').run(cost, JSON.stringify(settings), profileId);
+  return { state: getProfileState(profileId), cost, deltaXp, evolved, newStage, message };
+});
+
+app.put<{ Body: { profileId: string; name?: string; accessory?: PetAccessory; habitat?: PetHabitat } }>('/api/pet/customize', async (req, reply) => {
+  const { profileId, name, accessory, habitat } = req.body ?? {};
+  const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(profileId) as { settings_json: string } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  const active = getActivePet(settings.pet);
+  if (!active || !settings.pet) {
+    return reply.code(400).send({ error: 'Önce bir yumurta seçmelisin!' });
+  }
+
+  const stage = petStageForXp(active.xp);
+  if (name !== undefined && name.trim()) {
+    active.name = name.trim().slice(0, 24);
+  }
+  if (accessory !== undefined) {
+    const acc = PET_ACCESSORIES.find((a) => a.id === accessory);
+    if (!acc) return reply.code(400).send({ error: 'Geçersiz aksesuar.' });
+    if (stage < acc.minStage) return reply.code(400).send({ error: `Bu aksesuar ${acc.minStage}. aşamada açılır.` });
+    active.accessory = accessory;
+  }
+  if (habitat !== undefined) {
+    if (!PET_HABITATS.some((h) => h.id === habitat)) return reply.code(400).send({ error: 'Geçersiz yaşam alanı.' });
+    active.habitat = habitat;
+  }
+
+  settings.pet.pets[active.species] = active;
+  db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
+  return { state: getProfileState(profileId) };
 });
 
 app.post<{ Params: { id: string }; Body: { profileId: string } }>('/api/books/:id/restart', async (req, reply) => {

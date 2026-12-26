@@ -9,6 +9,9 @@ import type {
   Habit,
   Level,
   MasteryRow,
+  PetAccessory,
+  PetHabitat,
+  PetSpecies,
   Prize,
   Profile,
   ProfileSettings,
@@ -89,11 +92,14 @@ export const api = {
     level?: number,
     seenIds: string[] = [],
     readMode?: 'normal' | 'long',
-    bilsemMode?: 'warmup' | 'exam',
+    bilsemMode?: 'warmup' | 'exam' | 'full',
+    qIndex?: number,
+    totalCount?: number,
+    seenSigs: string[] = [],
   ) =>
     req<{ question: Question; level: number }>('/api/exam/next', {
       method: 'POST',
-      body: JSON.stringify({ profileId, skill, level, seenIds, readMode, bilsemMode }),
+      body: JSON.stringify({ profileId, skill, level, seenIds, seenSigs, readMode, bilsemMode, qIndex, totalCount }),
     }),
   submitExam: (sub: ExamSubmission) =>
     req<ExamReward>('/api/exam/submit', { method: 'POST', body: JSON.stringify(sub) }),
@@ -126,9 +132,29 @@ export const api = {
       body: JSON.stringify({ profileId }),
     }),
   solveRiddle: (profileId: string, riddleId: string) =>
-    req<{ state: ProfileState; alreadySolved: boolean; awardedPuan: number }>('/api/riddles/solve', {
+    req<{ state: ProfileState; alreadySolved: boolean; awardedPuan: number; awardedPetXp?: number }>('/api/riddles/solve', {
       method: 'POST',
       body: JSON.stringify({ profileId, riddleId }),
+    }),
+  adoptPet: (profileId: string, species: PetSpecies, name?: string) =>
+    req<{ state: ProfileState; cost: number; alreadyOwned: boolean }>('/api/pet/adopt', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, species, name }),
+    }),
+  selectPet: (profileId: string, species: PetSpecies) =>
+    req<{ state: ProfileState }>('/api/pet/select', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, species }),
+    }),
+  carePet: (profileId: string, action: 'free_treat' | 'feed' | 'cuddle' | 'play') =>
+    req<{ state: ProfileState; cost: number; deltaXp: number; evolved: boolean; newStage: number; message: string }>('/api/pet/care', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, action }),
+    }),
+  customizePet: (profileId: string, data: { name?: string; accessory?: PetAccessory; habitat?: PetHabitat }) =>
+    req<{ state: ProfileState }>('/api/pet/customize', {
+      method: 'PUT',
+      body: JSON.stringify({ profileId, ...data }),
     }),
   requestPrize: (profileId: string, prizeId: string) =>
     req<ProfileState>('/api/prizes/request', { method: 'POST', body: JSON.stringify({ profileId, prizeId }) }),
@@ -222,7 +248,7 @@ export const api = {
     return req<{ ok: boolean }>('/api/parent/restore', { method: 'POST', body: fd }, true);
   },
   completeHabit: (profileId: string, habitId: string) =>
-    req<{ state: ProfileState; awardedPuan: number; awardedStars?: number }>('/api/habits/complete', {
+    req<{ state: ProfileState; awardedPuan: number; awardedStars?: number; awardedPetXp?: number }>('/api/habits/complete', {
       method: 'POST',
       body: JSON.stringify({ profileId, habitId }),
     }),

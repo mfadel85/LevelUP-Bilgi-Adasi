@@ -2,7 +2,7 @@ import type { Level, Question } from '../types.ts';
 import { genAdd1, genSub1 } from './math1.ts';
 import { genDiv4, genMul4 } from './math4.ts';
 import { genFrac4, genGeo4 } from './geo_frac4.ts';
-import { genBilsemExam, genBilsemLogic, genBilsemPattern, genBilsemVisual } from './bilsem.ts';
+import { genBilsemExam, genBilsemLogic, genBilsemPattern, genBilsemVisual, pickFullExamStage } from './bilsem.ts';
 import { genFenFood4, genFenForce4 } from './fen4.ts';
 import { genTurkceSentence4, genTurkceSynonym4 } from './turkce4.ts';
 import { defaultRng, type Rng } from './util.ts';
@@ -39,8 +39,8 @@ export function generate(skill: string, level: Level, seen: Set<string> = new Se
 }
 
 export function signature(q: Question): string {
-  return `${q.skill}|${q.display ?? ''}|${q.prompt}`;
+  return `${q.skill}|${q.display ?? ''}|${q.prompt}|${q.visual ? JSON.stringify(q.visual) : ''}`;
 }
 
-export { defaultRng, genBilsemExam };
+export { defaultRng, genBilsemExam, pickFullExamStage };
 export type { Rng };

@@ -1,13 +1,17 @@
 import { RIDDLES_10_EXTRA } from './riddles_extra.ts';
+import { RIDDLES_10_FILL } from './riddles_fill.ts';
 
 export interface Riddle {
   id: string;
   age: 7 | 10;
+  mode?: 'choice' | 'fill';
   prompt: string;
   emoji: string;
   hint: string;
-  choices: string[];
-  answer: number;
+  choices?: string[];
+  answer?: number;
+  acceptedAnswers?: string[];
+  displayAnswer?: string;
   explanation: string;
 }
 
@@ -467,8 +471,67 @@ export const RIDDLES: Riddle[] = [
     explanation: 'İlk 7 günde her gün net 1 m ilerleyerek 7 m\'ye ulaşır. 8. gün gündüz 3 m tırmanınca 10 m\'ye ulaşıp dışarı çıkar!',
   },
   ...RIDDLES_10_EXTRA,
+  ...RIDDLES_10_FILL,
 ];
 
-export function riddleReward(age: 7 | 10): number {
+export function riddleReward(age: 7 | 10, mode: 'choice' | 'fill' = 'choice'): number {
+  if (mode === 'fill') return 35;
   return age === 10 ? 25 : 15;
+}
+
+export function normalizeRiddleText(raw: string): string {
+  return raw
+    .toLocaleLowerCase('tr-TR')
+    .trim()
+    .replace(/[.,!?;:'"()\-–—]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+function foldTurkishAscii(s: string): string {
+  return s
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/ı/g, 'i')
+    .replace(/İ/gi, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ş/g, 's')
+    .replace(/ü/g, 'u')
+    .replace(/â/g, 'a');
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[n];
+}
+
+export function checkFillRiddleAnswer(riddle: Riddle, rawInput: string): { correct: boolean; close: boolean } {
+  const norm = normalizeRiddleText(rawInput);
+  if (!norm) return { correct: false, close: false };
+  const folded = foldTurkishAscii(norm);
+  const targets = riddle.acceptedAnswers ?? [];
+
+  for (const t of targets) {
+    const tn = normalizeRiddleText(t);
+    const tf = foldTurkishAscii(tn);
+    if (norm === tn || folded === tf) return { correct: true, close: false };
+  }
+
+  for (const t of targets) {
+    const tf = foldTurkishAscii(normalizeRiddleText(t));
+    if (tf.length >= 4 && levenshtein(folded, tf) === 1) {
+      return { correct: false, close: true };
+    }
+  }
+  return { correct: false, close: false };
 }

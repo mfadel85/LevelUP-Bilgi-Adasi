@@ -18,7 +18,7 @@ export function IslandPage() {
 
   const [selectedTopic, setSelectedTopic] = useState<string>(skills[0]?.id ?? '');
   const [readMode, setReadMode] = useState<'normal' | 'long'>('normal');
-  const [bilsemMode, setBilsemMode] = useState<'warmup' | 'exam'>('warmup');
+  const [bilsemMode, setBilsemMode] = useState<'warmup' | 'exam' | 'full'>('warmup');
   const [count, setCount] = useState<number>(profile?.settings.lockedCount ?? 10);
   const [timed, setTimed] = useState<boolean>(
     profile?.settings.lockedTimer !== null && profile?.settings.lockedTimer !== undefined
@@ -39,6 +39,17 @@ export function IslandPage() {
   const canKarma = skills.filter((s) => s.id !== 't1.read').length > 1;
   const kId = karmaId(subj.id, profile.grade);
 
+  function handleBilsemMode(next: 'warmup' | 'exam' | 'full') {
+    playClick();
+    setBilsemMode(next);
+    if (next === 'full') {
+      setCount(49);
+      if (canKarma) setSelectedTopic(kId);
+    } else if (count === 49) {
+      setCount(profile?.settings.lockedCount ?? 10);
+    }
+  }
+
   function startExam() {
     if (!selectedTopic) return;
     playClick();
@@ -46,8 +57,8 @@ export function IslandPage() {
       state: {
         topicId: selectedTopic,
         subject: subj!.id,
-        count,
-        timed,
+        count: subj!.id === 'bilsem' && bilsemMode === 'full' ? 49 : count,
+        timed: subj!.id === 'bilsem' && bilsemMode === 'full' ? true : timed,
         readMode: selectedTopic === 't1.read' ? readMode : undefined,
         bilsemMode: subj!.id === 'bilsem' ? bilsemMode : undefined,
       },
@@ -139,25 +150,31 @@ export function IslandPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <div className="text-sm font-black text-slate-600 mb-2">Kaç Soru Olsun?</div>
-              <div className="flex flex-wrap gap-2">
-                {counts.map((c) => {
-                  const locked = profile.settings.lockedCount !== null && profile.settings.lockedCount !== c;
-                  return (
-                    <button
-                      key={c}
-                      disabled={locked}
-                      onClick={() => { playClick(); setCount(c); }}
-                      className={`kid-btn px-5 py-3 text-lg ${
-                        count === c
-                          ? 'bg-sky-500 text-white shadow-[0_4px_0_#0369a1]'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      } ${locked ? 'opacity-40 cursor-not-allowed' : ''}`}
-                    >
-                      {c} Soru
-                    </button>
-                  );
-                })}
-              </div>
+              {subj.id === 'bilsem' && bilsemMode === 'full' ? (
+                <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 px-4 py-3 text-amber-950 font-black text-base inline-flex items-center gap-2">
+                  🏁 49 Soru (Tam Deneme Sınavı)
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {counts.map((c) => {
+                    const locked = profile.settings.lockedCount !== null && profile.settings.lockedCount !== c;
+                    return (
+                      <button
+                        key={c}
+                        disabled={locked}
+                        onClick={() => { playClick(); setCount(c); }}
+                        className={`kid-btn px-5 py-3 text-lg ${
+                          count === c
+                            ? 'bg-sky-500 text-white shadow-[0_4px_0_#0369a1]'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        } ${locked ? 'opacity-40 cursor-not-allowed' : ''}`}
+                      >
+                        {c} Soru
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div>
@@ -212,27 +229,40 @@ export function IslandPage() {
           {subj.id === 'bilsem' && (
             <div>
               <div className="text-sm font-black text-slate-600 mb-2">BİLSEM Modu</div>
-              <div className="flex flex-wrap gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <button
-                  onClick={() => { playClick(); setBilsemMode('warmup'); }}
-                  className={`kid-btn flex-1 min-w-44 py-3 px-4 text-base ${
+                  onClick={() => handleBilsemMode('warmup')}
+                  className={`kid-btn py-3 px-4 text-sm sm:text-base ${
                     bilsemMode === 'warmup' ? 'bg-sky-500 text-white shadow-[0_4px_0_#0369a1]' : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  🌤️ Isınma Modu (Mevcut Seviye)
+                  🌤️ Isınma Modu
                 </button>
                 <button
-                  onClick={() => { playClick(); setBilsemMode('exam'); }}
-                  className={`kid-btn flex-1 min-w-44 py-3 px-4 text-base ${
+                  onClick={() => handleBilsemMode('exam')}
+                  className={`kid-btn py-3 px-4 text-sm sm:text-base ${
                     bilsemMode === 'exam' ? 'bg-violet-600 text-white shadow-[0_4px_0_#5b21b6]' : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  🏆 Sınav Modu (Kolay • Orta • Zor)
+                  ⏱️ Hızlı Sınav Modu
+                </button>
+                <button
+                  onClick={() => handleBilsemMode('full')}
+                  className={`kid-btn py-3 px-4 text-sm sm:text-base ${
+                    bilsemMode === 'full' ? 'bg-amber-500 text-white shadow-[0_4px_0_#b45309]' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  🏆 Tam Deneme (49 Soru)
                 </button>
               </div>
               {bilsemMode === 'exam' && (
                 <div className="text-xs font-bold text-violet-700 mt-2">
-                  Gerçek BİLSEM PDF tarzı karma: Analoji, Hangisi Farklı, 3×3 Fark (⊖), 270° döndürme ve 4–5 şıklı sorular! (Soru başı maks. 45 sn, 35. saniyeden sonra yumuşak uyarı sesi)
+                  Gerçek BİLSEM PDF tarzı karma: Analoji, Hangisi Farklı, 4 yönlü Ayna/Su Yansıması, Negatif, Kağıt Katlama & Delik, Üstten Görünüm, Gölge, 3×3 Fark (⊖) ve döndürme! (Soru başı maks. 44 sn, son 10 sn uyarı + son saniye alarmı)
+                </div>
+              )}
+              {bilsemMode === 'full' && (
+                <div className="text-xs font-bold text-amber-800 mt-2">
+                  🏆 Tam 49 Soruluk Gerçek Deneme! Sorular <strong>Kolay → Orta → Zor</strong> şeklinde kademeli zorlaşır. Her soru 44 saniyedir, son 10 saniyede uyarı sesi + ekran notu, son saniyede alarm çalar. İstediğin an duraklatabilirsin!
                 </div>
               )}
             </div>

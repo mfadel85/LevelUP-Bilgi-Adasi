@@ -10,13 +10,14 @@ import {
   stepStaircase,
   type Staircase,
 } from '../../../shared/engine.ts';
+import { signature } from '../../../shared/generators/index.ts';
 import { topicSkills } from '../../../shared/skills.ts';
 import type { AnsweredQuestion, AnswerResult, Level, Question, SubjectId } from '../../../shared/types.ts';
 import { Mascot } from '../components/Mascot.tsx';
 import { MathVisual } from '../components/MathVisual.tsx';
 import { ParentGate } from '../components/ParentGate.tsx';
 import { api, mediaUrl } from '../lib/api.ts';
-import { playAlmost, playClick, playCorrect, playGentleBeep, playWrong, speakTr, stopSpeaking } from '../lib/audio.ts';
+import { playAlmost, playClick, playCorrect, playGentleBeep, playLastSecondAlarm, playWrong, speakTr, stopSpeaking } from '../lib/audio.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 
 interface ExamLocationState {
@@ -26,7 +27,7 @@ interface ExamLocationState {
   timed: boolean;
   isDaily?: boolean;
   readMode?: 'normal' | 'long';
-  bilsemMode?: 'warmup' | 'exam';
+  bilsemMode?: 'warmup' | 'exam' | 'full';
 }
 
 export function ExamPage() {
@@ -57,16 +58,37 @@ export function ExamPage() {
   const [answers, setAnswers] = useState<AnsweredQuestion[]>([]);
   const [combo, setCombo] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [paused, setPaused] = useState(false);
 
   const startedAtRef = useRef(new Date().toISOString());
   const qStartRef = useRef(Date.now());
+  const pausedAtRef = useRef<number | null>(null);
+  const totalPausedMsRef = useRef(0);
+  const qPausedMsRef = useRef(0);
   const seenRef = useRef<string[]>([]);
+  const seenSigsRef = useRef<string[]>([]);
 
   const totalCount = state?.count ?? 10;
-  const isBilsemExam = state?.subject === 'bilsem' && state?.bilsemMode === 'exam';
+  const isBilsemExam = state?.subject === 'bilsem' && (state?.bilsemMode === 'exam' || state?.bilsemMode === 'full');
   const timeLimitSec = state?.timed && !isBilsemExam ? totalCount * (profile?.settings.secondsPerQuestion ?? 30) : null;
   const [timeLeft, setTimeLeft] = useState<number | null>(timeLimitSec);
-  const [qTimeLeft, setQTimeLeft] = useState<number | null>(isBilsemExam ? 45 : null);
+  const [qTimeLeft, setQTimeLeft] = useState<number | null>(isBilsemExam ? 44 : null);
+
+  const togglePause = useCallback(() => {
+    playClick();
+    if (!paused) {
+      pausedAtRef.current = Date.now();
+      stopSpeaking();
+      setPaused(true);
+    } else {
+      const now = Date.now();
+      const delta = pausedAtRef.current ? now - pausedAtRef.current : 0;
+      totalPausedMsRef.current += delta;
+      qPausedMsRef.current += delta;
+      pausedAtRef.current = null;
+      setPaused(false);
+    }
+  }, [paused]);
 
   const loadQuestion = useCallback(
     async (idx: number, currentStaircases: Record<string, Staircase>) => {
@@ -75,12 +97,24 @@ export function ExamPage() {
       setFeedback(null);
       setInputVal('');
       setSelectedChoice(null);
-      if (isBilsemExam) setQTimeLeft(45);
+      qPausedMsRef.current = 0;
+      if (isBilsemExam) setQTimeLeft(44);
       const sk = skills[idx % skills.length];
       const lvl = currentStaircases[sk.id]?.level ?? 1;
       try {
-        const res = await api.nextQuestion(profile.id, sk.id, lvl, seenRef.current, state?.readMode, state?.bilsemMode);
+        const res = await api.nextQuestion(
+          profile.id,
+          sk.id,
+          lvl,
+          seenRef.current,
+          state?.readMode,
+          state?.bilsemMode,
+          idx,
+          totalCount,
+          seenSigsRef.current,
+        );
         seenRef.current.push(res.question.id);
+        seenSigsRef.current.push(signature(res.question));
         setQuestion(res.question);
         qStartRef.current = Date.now();
         if (profile.settings.autoRead && res.question.type !== 'read_aloud') {
@@ -90,7 +124,7 @@ export function ExamPage() {
         setLoadingQ(false);
       }
     },
-    [profile, skills],
+    [profile, skills, isBilsemExam, state?.readMode, state?.bilsemMode, totalCount],
   );
 
   useEffect(() => {
@@ -105,7 +139,8 @@ export function ExamPage() {
       setSubmitting(true);
       stopSpeaking();
       const finishedAt = new Date().toISOString();
-      const timeUsedSec = Math.max(1, Math.round((Date.now() - Date.parse(startedAtRef.current)) / 1000));
+      const extraPause = pausedAtRef.current ? Date.now() - pausedAtRef.current : 0;
+      const timeUsedSec = Math.max(1, Math.round((Date.now() - Date.parse(startedAtRef.current) - totalPausedMsRef.current - extraPause) / 1000));
       const endLevels: Record<string, number> = {};
       for (const [k, v] of Object.entries(finalStaircases)) endLevels[k] = v.level;
 
@@ -132,18 +167,18 @@ export function ExamPage() {
 
   // Countdown timer
   useEffect(() => {
-    if (timeLeft === null) return;
+    if (timeLeft === null || paused) return;
     if (timeLeft <= 0) {
       finishExam(answers, staircases, true);
       return;
     }
     const t = window.setTimeout(() => setTimeLeft((s) => (s !== null ? s - 1 : null)), 1000);
     return () => clearTimeout(t);
-  }, [timeLeft, answers, staircases, finishExam]);
+  }, [timeLeft, paused, answers, staircases, finishExam]);
 
   const submitAnswer = useCallback(
     (given: string | number | null) => {
-      if (!question || feedback) return;
+      if (!question || feedback || paused) return;
       const result = checkAnswer(question, given);
       const nextCombo = result === 'correct' ? combo + 1 : 0;
       const lvl = (staircases[question.skill]?.level ?? question.difficulty) as Level;
@@ -169,7 +204,7 @@ export function ExamPage() {
         question,
         given,
         result,
-        timeMs: Date.now() - qStartRef.current,
+        timeMs: Math.max(0, Date.now() - qStartRef.current - qPausedMsRef.current),
         combo: nextCombo,
       };
 
@@ -178,26 +213,28 @@ export function ExamPage() {
       setAnswers((prev) => [...prev, entry]);
       setFeedback({ result, earned, correctText: correctAnswerText(question) });
     },
-    [question, feedback, combo, staircases, index],
+    [question, feedback, paused, combo, staircases, index],
   );
 
-  // Per-question 45s timer for BİLSEM Exam mode (gentle beep after 35s elapsed, i.e. <= 10s left)
+  // Per-question 44s timer for BİLSEM Exam / Full mode (gentle beep in last 10s + last-second alarm)
   useEffect(() => {
-    if (!isBilsemExam || qTimeLeft === null || feedback || loadingQ || !question) return;
+    if (!isBilsemExam || qTimeLeft === null || feedback || loadingQ || !question || paused) return;
     if (qTimeLeft <= 0) {
       submitAnswer(null);
       return;
     }
-    if (qTimeLeft <= 10) {
+    if (qTimeLeft === 1) {
+      playLastSecondAlarm();
+    } else if (qTimeLeft <= 10) {
       playGentleBeep();
     }
     const t = window.setTimeout(() => setQTimeLeft((s) => (s !== null ? s - 1 : null)), 1000);
     return () => clearTimeout(t);
-  }, [isBilsemExam, qTimeLeft, feedback, loadingQ, question, submitAnswer]);
+  }, [isBilsemExam, qTimeLeft, feedback, loadingQ, question, paused, submitAnswer]);
 
   // Keyboard support for number_input
   useEffect(() => {
-    if (!question || question.type !== 'number_input' || feedback) return;
+    if (!question || question.type !== 'number_input' || feedback || paused) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key >= '0' && e.key <= '9') setInputVal((v) => (v.length < 6 ? v + e.key : v));
       else if (e.key === 'Backspace') setInputVal((v) => v.slice(0, -1));
@@ -233,16 +270,28 @@ export function ExamPage() {
     <div className="min-h-screen bg-gradient-to-b from-sky-100 via-indigo-50 to-pink-50 flex flex-col">
       {/* Exam Header */}
       <header className="bg-white/85 backdrop-blur-md border-b-2 border-sky-100 px-3 py-2.5 safe-top">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
-          <button
-            onClick={() => { stopSpeaking(); nav(-1); }}
-            className="kid-btn px-3 py-1.5 bg-slate-100 text-slate-600 text-sm"
-          >
-            ✕ Çık
-          </button>
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => { stopSpeaking(); nav(-1); }}
+              className="kid-btn px-2.5 sm:px-3 py-1.5 bg-slate-100 text-slate-600 text-xs sm:text-sm"
+            >
+              ✕ Çık
+            </button>
+            <button
+              onClick={togglePause}
+              disabled={loadingQ || Boolean(feedback)}
+              className={`kid-btn px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm disabled:opacity-40 ${
+                paused ? 'bg-emerald-500 text-white' : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+              }`}
+              title={paused ? 'Sınava devam et' : 'Sınavı duraklat'}
+            >
+              {paused ? '▶️ Devam' : '⏸️ Duraklat'}
+            </button>
+          </div>
 
           {/* Progress Dots */}
-          <div className="flex-1 flex items-center justify-center gap-1 overflow-hidden">
+          <div className={`flex-1 flex items-center justify-center overflow-hidden ${totalCount > 24 ? 'gap-0.5' : 'gap-1'}`}>
             {Array.from({ length: totalCount }).map((_, i) => {
               const a = answers[i];
               const color = a
@@ -254,7 +303,7 @@ export function ExamPage() {
                 : i === index
                   ? 'bg-sky-500 scale-125'
                   : 'bg-slate-200';
-              return <div key={i} className={`h-2.5 flex-1 max-w-6 rounded-full transition ${color}`} />;
+              return <div key={i} className={`h-2.5 flex-1 min-w-[3px] max-w-6 rounded-full transition ${color}`} />;
             })}
           </div>
 
@@ -294,7 +343,7 @@ export function ExamPage() {
                         ? 'bg-rose-100 text-rose-700 animate-pulse'
                         : 'bg-sky-100 text-sky-800'
                     }`}
-                    title="Soru başına maksimum 45 saniye"
+                    title="Soru başına maksimum 44 saniye"
                   >
                     ⏱️ {qTimeLeft} sn
                   </span>
@@ -326,6 +375,21 @@ export function ExamPage() {
                 )}
               </div>
             </div>
+
+            {/* Last 10 seconds warning & last-second alarm remark for BİLSEM Exam mode */}
+            {isBilsemExam && qTimeLeft !== null && qTimeLeft <= 10 && !feedback && !paused && (
+              <div
+                className={`rounded-2xl border-2 px-4 py-2 text-center text-sm font-black animate-pulse ${
+                  qTimeLeft === 1
+                    ? 'bg-rose-100 border-rose-400 text-rose-800'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                {qTimeLeft === 1
+                  ? '🚨 Son 1 saniye! Hemen cevabını seç!'
+                  : `⏳ Son ${qTimeLeft} saniye! Kararını ver ve cevabını seç!`}
+              </div>
+            )}
 
             {/* Prompt */}
             <h2 className="text-xl md:text-2xl font-black text-center text-slate-800 leading-snug">
@@ -495,6 +559,36 @@ export function ExamPage() {
           </motion.div>
         )}
       </main>
+
+      {paused && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="kid-card bg-white max-w-sm w-full p-6 text-center space-y-5 shadow-2xl">
+            <div className="text-5xl">⏸️</div>
+            <div>
+              <h2 className="text-2xl font-black text-slate-800">Sınav Duraklatıldı</h2>
+              <p className="text-sm font-bold text-slate-500 mt-1">
+                Soru {index + 1} / {totalCount}
+                {isBilsemExam && qTimeLeft !== null ? ` • Kalan süre: ${qTimeLeft} sn` : ''}
+                {!isBilsemExam && timeLeft !== null ? ` • Kalan süre: ${fmtTime(timeLeft)}` : ''}
+              </p>
+            </div>
+            <div className="flex flex-col gap-2.5">
+              <button
+                onClick={togglePause}
+                className="kid-btn w-full py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white text-lg shadow-[0_4px_0_#047857]"
+              >
+                ▶️ Sınava Devam Et
+              </button>
+              <button
+                onClick={() => { stopSpeaking(); nav(-1); }}
+                className="kid-btn w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm"
+              >
+                ✕ Sınavdan Çık
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

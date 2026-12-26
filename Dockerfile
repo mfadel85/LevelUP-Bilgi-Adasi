@@ -1,22 +1,38 @@
-FROM node:24-slim
+# ---- Build stage ----
+FROM node:22-slim AS builder
 
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev || npm install --omit=dev
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY shared ./shared
 COPY server ./server
 COPY web ./web
 
-# Build frontend
-RUN npm install --no-save vite @vitejs/plugin-react typescript @tailwindcss/vite @types/react @types/react-dom @types/canvas-confetti @types/node \
-  && npm run build \
-  && npm prune --omit=dev
+RUN npm run typecheck && npm run build
 
+# ---- Runtime stage ----
+FROM node:22-slim AS runtime
+
+WORKDIR /app
+ENV NODE_ENV=production
 ENV PORT=8080
+ENV HOST=0.0.0.0
 ENV DATA_DIR=/app/data
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY shared ./shared
+COPY server ./server
+COPY scripts ./scripts
+COPY --from=builder /app/web/dist ./web/dist
+
 VOLUME ["/app/data"]
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 CMD ["node", "server/src/index.ts"]

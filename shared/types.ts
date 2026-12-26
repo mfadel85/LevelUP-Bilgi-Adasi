@@ -11,7 +11,7 @@ export type QuestionType = 'multiple_choice' | 'number_input' | 'text_input' | '
 export type Choice = string | { text?: string; image?: string; visual?: Visual };
 
 export type BilsemGridData = {
-  size: 2 | 3;
+  size: 2 | 3 | 4;
   /** row-major colors (null/white = empty) */
   cells: (string | null)[];
   /** optional small dot in a cell index */
@@ -62,7 +62,7 @@ export type Visual =
   | { kind: 'b_xor'; a: BilsemGridData; b: BilsemGridData }
   | { kind: 'b_analogy'; a: BilsemGridData; b: BilsemGridData; c: BilsemGridData }
   | { kind: 'b_mirror'; grid: BilsemGridData }
-  | { kind: 'b_rotate'; grid: BilsemGridData; deg: 90 | 180 | 270 }
+  | { kind: 'b_rotate'; grid: BilsemGridData; deg: 90 | 180 | 270; ccw?: boolean }
   | { kind: 'b_matrix'; rows: { shape: BilsemShapeKey; color: string }[][] }
   | { kind: 'b_cubes'; cols: number[][] } // heights[row][col]
   | { kind: 'b_shapes'; shape: 'tri' | 'rect'; parts: number }
@@ -88,6 +88,11 @@ export type Visual =
   | { kind: 'b_tri_grid'; grid: TriGridData; boxSize?: number }
   | { kind: 'b_strips'; label: string; order: number[] }
   | { kind: 'b_square_grid'; rows: number; cols: number }
+  | { kind: 'b_mirror_dir'; grid: BilsemGridData; dir: 'right' | 'left' | 'bottom' | 'top' }
+  | { kind: 'b_grid_negative'; grid: BilsemGridData }
+  | { kind: 'b_paper_punch'; fold: 'v' | 'h' | 'vh'; holes: [number, number][] }
+  | { kind: 'b_top_view'; cols: number[][] }
+  | { kind: 'b_shadow'; figure: 'rocket' | 'castle' | 'robot' | 'fish' | 'boat'; variant: number; shadow?: boolean; flaw?: 'none' | 'fin' | 'top' | 'flag' | 'mirror' }
   | { kind: 'f_magnet'; left: ['N' | 'S', 'N' | 'S']; right: ['N' | 'S', 'N' | 'S'] };
 
 export interface Question {
@@ -215,6 +220,29 @@ export interface FamilyGoal {
   current: number;
 }
 
+export type PetSpecies = 'owl' | 'fox' | 'dragon' | 'bunny';
+export type PetAccessory = 'none' | 'ribbon' | 'glasses' | 'scarf' | 'backpack' | 'crown';
+export type PetHabitat = 'forest' | 'space' | 'rainbow' | 'candy';
+
+export interface PetCompanion {
+  species: PetSpecies;
+  name: string;
+  xp: number;
+  hunger: number;
+  happiness: number;
+  accessory: PetAccessory;
+  habitat: PetHabitat;
+}
+
+export interface PetCollection {
+  activeSpecies: PetSpecies;
+  pets: Partial<Record<PetSpecies, PetCompanion>>;
+  lastFreeTreatDate?: string;
+  dailyCuddleDate?: string;
+  dailyCuddles?: number;
+  dailyPlayDate?: string;
+}
+
 export interface ProfileSettings {
   /** read questions aloud with TTS automatically */
   autoRead: boolean;
@@ -233,6 +261,10 @@ export interface ProfileSettings {
   placedStickers?: string[];
   /** solved riddle ids */
   solvedRiddles?: string[];
+  /** evolving pet companion collection */
+  pet?: PetCollection;
+  /** pet XP earned before adopting the first egg */
+  pendingPetXp?: number;
 }
 
 export interface Book {

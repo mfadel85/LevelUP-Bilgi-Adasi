@@ -1,0 +1,74 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy to VPS
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Package release tarball
+        run: |
+          RELEASE_SHA="${GITHUB_SHA::12}"
+          echo "RELEASE_SHA=${RELEASE_SHA}" >> "$GITHUB_ENV"
+          tar -czf "/tmp/release-${RELEASE_SHA}.tar.gz" \
+            package.json package-lock.json \
+            shared server web/dist scripts
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Upload and activate release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          scp -i ~/.ssh/deploy_key "/tmp/release-${RELEASE_SHA}.tar.gz" "${VPS_USER}@${VPS_HOST}:/tmp/release-${RELEASE_SHA}.tar.gz"
+          ssh -i ~/.ssh/deploy_key "${VPS_USER}@${VPS_HOST}" \
+            "tar -xzf /tmp/release-${RELEASE_SHA}.tar.gz -C /tmp scripts/deploy-release.sh && chmod +x /tmp/scripts/deploy-release.sh && bash /tmp/scripts/deploy-release.sh '${RELEASE_SHA}' '/tmp/release-${RELEASE_SHA}.tar.gz' && rm -rf /tmp/scripts"
+
+      - name: Public health check
+        run: |
+          curl -fsS https://altinyildiz.kpitracker.quest/api/health
+          echo ""

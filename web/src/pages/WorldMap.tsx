@@ -2,9 +2,11 @@ import confetti from 'canvas-confetti';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getActivePet, getSpeciesDef, petProgress } from '../../../shared/pets.ts';
 import { karmaId, subjectsForGrade } from '../../../shared/skills.ts';
 import { getStickerTheme, STICKERS } from '../../../shared/stickers.ts';
 import { Mascot } from '../components/Mascot.tsx';
+import { PetSVG } from '../components/PetSVG.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { api, mediaUrl } from '../lib/api.ts';
 import { playCheer, playClick } from '../lib/audio.ts';
@@ -16,6 +18,8 @@ export function WorldMap() {
   const { bootstrap, profileState, lang, setProfileState, init } = useAppStore();
   const [habitToast, setHabitToast] = useState<string | null>(null);
   const [busyHabit, setBusyHabit] = useState<string | null>(null);
+  const [petBounce, setPetBounce] = useState(0);
+  const [petBubble, setPetBubble] = useState<string | null>(null);
   const profile = profileState?.profile;
 
   if (!profile || !bootstrap) {
@@ -37,6 +41,26 @@ export function WorldMap() {
   const placedStickerDefs = (profile.settings.placedStickers ?? [])
     .map((id) => STICKERS.find((s) => s.id === id))
     .filter((s): s is NonNullable<typeof s> => Boolean(s));
+  const petCollection = profile.settings.pet;
+  const activePet = getActivePet(petCollection);
+  const petProg = activePet ? petProgress(activePet.xp) : null;
+  const petDef = activePet ? getSpeciesDef(activePet.species) : null;
+  const freeTreatReady = Boolean(activePet && petCollection?.lastFreeTreatDate !== today);
+
+  async function quickPetCuddle() {
+    if (!profile || !activePet) return;
+    try {
+      const res = await api.carePet(profile.id, 'cuddle');
+      setProfileState(res.state);
+      await init();
+      setPetBounce((b) => b + 1);
+      playCheer();
+      setPetBubble(res.message);
+      setTimeout(() => setPetBubble(null), 3000);
+    } catch {
+      // ignore
+    }
+  }
 
   function startDaily() {
     playClick();
@@ -56,7 +80,8 @@ export function WorldMap() {
       confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
       const newCount = res.state.habitProgressToday?.[habitId] ?? 1;
       const progressLabel = target > 1 ? ` (${newCount}/${target})` : '';
-      setHabitToast(`${title}${progressLabel} +${res.awardedStars ?? res.awardedPuan} ⭐!`);
+      const petPart = res.awardedPetXp ? ` • +${res.awardedPetXp} 🐾` : '';
+      setHabitToast(`${title}${progressLabel} +${res.awardedStars ?? res.awardedPuan} ⭐${petPart}`);
       setTimeout(() => setHabitToast(null), 2800);
     } finally {
       setBusyHabit(null);
@@ -122,6 +147,85 @@ export function WorldMap() {
             </button>
           )}
         </div>
+
+        {/* Pet Companion Showcase */}
+        {activePet && petProg && petDef ? (
+          <div className="kid-card p-4 bg-gradient-to-r from-violet-100/95 via-pink-50/95 to-amber-100/95 border-violet-300 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={quickPetCuddle}
+                className="cursor-pointer shrink-0 rounded-2xl bg-white/80 p-1 border-2 border-white shadow-sm"
+                title="Sevmek için tıkla!"
+              >
+                <PetSVG
+                  species={activePet.species}
+                  stage={petProg.stage}
+                  accessory={activePet.accessory}
+                  size={84}
+                  bounceKey={petBounce}
+                />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-black text-slate-800 text-base">{activePet.name}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white text-violet-800 text-[11px] font-black">
+                    Sv.{petProg.stage} • {petDef.stageNames[petProg.stage - 1]}
+                  </span>
+                  {freeTreatReady && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black animate-pulse">
+                      🍎 Bedava Mama Hazır!
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-bold text-slate-600 mt-0.5">
+                  {petBubble ?? (petProg.isMax ? '🏆 Efsane aşamaya ulaştı!' : `Sonraki evrime ${petProg.remaining} XP kaldı`)}
+                </div>
+                <div className="w-full max-w-xs h-2.5 bg-white/80 rounded-full overflow-hidden mt-1.5 border border-violet-200">
+                  <div
+                    className="h-full bg-gradient-to-r from-violet-500 via-pink-500 to-amber-400 rounded-full transition-all"
+                    style={{ width: `${Math.round(petProg.ratio * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+              <button
+                onClick={quickPetCuddle}
+                className="kid-btn px-3.5 py-2.5 bg-pink-500 hover:bg-pink-600 text-white text-xs shadow-[0_3px_0_#be185d]"
+              >
+                💕 Sev
+              </button>
+              <button
+                onClick={() => { playClick(); nav('/pet'); }}
+                className="kid-btn px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-xs shadow-[0_3px_0_#5b21b6]"
+              >
+                🐾 Dostum Odası →
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => { playClick(); nav('/pet'); }}
+            className="kid-card p-4 bg-gradient-to-r from-amber-100 via-pink-100 to-violet-100 border-amber-300 hover:scale-[1.01] transition cursor-pointer flex items-center justify-between gap-4 text-left"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-4xl animate-bounce">🥚</span>
+              <div>
+                <div className="font-black text-slate-800 text-base md:text-lg">
+                  Sihirli Yumurtanı Seç! (Bilgi Dostum)
+                </div>
+                <div className="text-xs font-bold text-slate-600">
+                  Baykuş, Tilki, Ejderha veya Tavşan yumurtanı seç — seninle birlikte büyüyüp evrimleşsin!
+                </div>
+              </div>
+            </div>
+            <span className="kid-btn px-4 py-2 bg-violet-600 text-white text-xs shadow-[0_3px_0_#5b21b6] shrink-0">
+              Seç! ✨
+            </span>
+          </button>
+        )}
 
         {/* Daily Challenge & Family Goal */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

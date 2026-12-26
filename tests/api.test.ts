@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+async function waitForServer(url: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // Server still starting
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+test('server starts against temp DATA_DIR and enforces idempotent riddle rewards', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bilgi-ormani-test-'));
+  const port = 18090 + Math.floor(Math.random() * 1000);
+  const base = `http://127.0.0.1:${port}`;
+
+  const child = spawn(process.execPath, ['server/src/index.ts'], {
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: tmpDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+
+  try {
+    await waitForServer(`${base}/api/health`);
+
+    const health = await (await fetch(`${base}/api/health`)).json() as { ok: boolean; db?: string };
+    assert.equal(health.ok, true);
+    assert.equal(health.db, 'ok');
+
+    const version = await (await fetch(`${base}/api/version`)).json() as { version: string };
+    assert.ok(version.version.length > 0, 'version endpoint should return package version');
+
+    const boot = await (await fetch(`${base}/api/bootstrap`)).json() as { needsSetup: boolean; profiles: Array<{ id: string }> };
+    assert.equal(boot.needsSetup, true);
+    assert.equal(boot.profiles.length, 0);
+
+    const setupRes = await fetch(`${base}/api/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test-parent-pass', children: [{ name: 'TestKid', grade: 4 }] }),
+    });
+    assert.equal(setupRes.status, 200);
+
+    const bootAfter = await (await fetch(`${base}/api/bootstrap`)).json() as { needsSetup: boolean; profiles: Array<{ id: string }> };
+    assert.equal(bootAfter.needsSetup, false);
+    assert.equal(bootAfter.profiles.length, 1);
+
+    const profileId = bootAfter.profiles[0].id;
+    const first = await (await fetch(`${base}/api/riddles/solve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, riddleId: 'r10_31' }),
+    })).json() as { awardedPuan: number };
+    assert.equal(first.awardedPuan, 25);
+
+    const second = await (await fetch(`${base}/api/riddles/solve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, riddleId: 'r10_31' }),
+    })).json() as { awardedPuan: number };
+    assert.equal(second.awardedPuan, 0);
+
+    // Fill-in riddle reward (+35 puan, +14 pending Pet XP)
+    const fillSolve = await (await fetch(`${base}/api/riddles/solve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, riddleId: 'r10f_01' }),
+    })).json() as { awardedPuan: number; awardedPetXp?: number };
+    assert.equal(fillSolve.awardedPuan, 35);
+    assert.equal(fillSolve.awardedPetXp, 14);
+
+    // Adopt first pet egg for free & inherit pending XP (10 + 14 = 24)
+    const adoptRes = await (await fetch(`${base}/api/pet/adopt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, species: 'owl', name: 'Pamuk' }),
+    })).json() as { cost: number; state: { profile: { settings: { pet?: { pets: { owl?: { xp: number; name: string } } } } } } };
+    assert.equal(adoptRes.cost, 0);
+    assert.equal(adoptRes.state.profile.settings.pet?.pets.owl?.xp, 24);
+
+    // Free treat + paid feed crosses Stage 2 evolution (60 XP threshold: 24 + 20 + 30 = 74)
+    const treat = await (await fetch(`${base}/api/pet/care`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, action: 'free_treat' }),
+    })).json() as { deltaXp: number; evolved: boolean };
+    assert.equal(treat.deltaXp, 20);
+    assert.equal(treat.evolved, false);
+
+    const feed = await (await fetch(`${base}/api/pet/care`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, action: 'feed' }),
+    })).json() as { deltaXp: number; evolved: boolean; newStage: number };
+    assert.equal(feed.deltaXp, 30);
+    assert.equal(feed.evolved, true);
+    assert.equal(feed.newStage, 2);
+
+    // Full 49-question BILSEM exam gradual difficulty ramp
+    const qEarly = await (await fetch(`${base}/api/exam/next`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, skill: 'b1.visual', bilsemMode: 'full', qIndex: 0, totalCount: 49 }),
+    })).json() as { question: { tags?: string[]; difficulty: number } };
+    assert.equal(qEarly.question.tags?.[0], 'Kolay');
+
+    const qMid = await (await fetch(`${base}/api/exam/next`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, skill: 'b1.visual', bilsemMode: 'full', qIndex: 24, totalCount: 49 }),
+    })).json() as { question: { tags?: string[]; difficulty: number } };
+    assert.equal(qMid.question.tags?.[0], 'Orta');
+
+    const qLate = await (await fetch(`${base}/api/exam/next`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, skill: 'b1.visual', bilsemMode: 'full', qIndex: 48, totalCount: 49 }),
+    })).json() as { question: { tags?: string[]; difficulty: number } };
+    assert.equal(qLate.question.tags?.[0], 'Zor');
+  } catch (err) {
+    throw new Error(`${(err as Error).message}\nServer stderr:\n${stderr}`);
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((resolve) => child.once('exit', resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

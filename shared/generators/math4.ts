@@ -5,7 +5,32 @@ const fmt = (n: number) => n.toLocaleString('tr-TR');
 
 // Morpa KAMPÜS tarzı 4. sınıf çarpma problemleri
 function genMulWordProblem(base: { id: string; skill: string; grade: number; difficulty: Level; source: 'generator' }, rng: Rng): Question {
-  const t = randInt(rng, 0, 13);
+  const t = randInt(rng, 0, 15);
+  if (t === 14) {
+    // İki ürün alışverişi ve para üstü (akıl yürütme)
+    const c1 = randInt(rng, 2, 5), p1 = randInt(rng, 18, 35);
+    const c2 = randInt(rng, 3, 6), p2 = randInt(rng, 12, 25);
+    const total = c1 * p1 + c2 * p2;
+    const paid = Math.ceil((total + 20) / 50) * 50;
+    const change = paid - total;
+    return {
+      ...base, type: 'number_input', emoji: '🛒',
+      prompt: `Tanesi ${p1} TL olan kitaplardan ${c1} tane ve tanesi ${p2} TL olan defterlerden ${c2} tane alan Zeynep, kasiyere ${fmt(paid)} TL veriyor. Kaç TL para üstü alır?`,
+      answer: change,
+      explanation: `Kitaplar: ${c1}×${p1}=${fmt(c1 * p1)} TL. Defterler: ${c2}×${p2}=${fmt(c2 * p2)} TL. Toplam: ${fmt(total)} TL. Para üstü: ${fmt(paid)} - ${fmt(total)} = ${fmt(change)} TL.`,
+    };
+  }
+  if (t === 15) {
+    // Tersten işlem bilmecesi
+    const secret = randInt(rng, 12, 48), mult = randInt(rng, 3, 8), add = randInt(rng, 15, 45);
+    const res = secret * mult + add;
+    return {
+      ...base, type: 'number_input', emoji: '🧠',
+      prompt: `Aklından bir sayı tutan Ece, sayıyı ${mult} ile çarpıp sonuca ${add} eklediğinde ${fmt(res)} buluyor. Ece'nin tuttuğu sayı kaçtır?`,
+      answer: secret,
+      explanation: `Tersten işlem yap: ${fmt(res)} - ${add} = ${fmt(res - add)}. Sonra ${fmt(res - add)} ÷ ${mult} = ${secret}!`,
+    };
+  }
   if (t === 0) {
     // Kalem / silgi kat problemi
     const eraser = randInt(rng, 3, 9), mult = pick(rng, [2, 3, 4]), ec = randInt(rng, 4, 9), pc = randInt(rng, 2, 6);
@@ -345,7 +370,19 @@ export function genDiv4(level: Level, rng: Rng): Question {
           explanation: `${b} × ${q} = ${fmt(b * q)}. Yani ${fmt(b * q)} ÷ ${b} = ${q}.`,
         };
       }
-      const t = pick(rng, [0, 1]);
+      const t = pick(rng, [0, 1, 2]);
+      if (t === 2) {
+        // Kalan en büyük kaç olur -> bölünen en fazla kaç olabilir?
+        const divisor = randInt(rng, 6, 14), quotient = randInt(rng, 15, 38);
+        const maxRem = divisor - 1;
+        const maxDividend = divisor * quotient + maxRem;
+        return {
+          ...base, type: 'number_input', emoji: '🧩',
+          prompt: `Bir bölme işleminde bölen ${divisor}, bölüm ${quotient}'dir. Kalan sıfırdan büyük olmak üzere bölünen EN FAZLA kaç olabilir?`,
+          answer: maxDividend,
+          explanation: `Kalan en fazla bölenin 1 eksiği (${divisor} - 1 = ${maxRem}) olabilir. Bölünen = (${divisor} × ${quotient}) + ${maxRem} = ${fmt(maxDividend)}!`,
+        };
+      }
       if (t === 0) {
         const per = randInt(rng, 12, 24), boxes = randInt(rng, 15, 38), rem = randInt(rng, 3, per - 1);
         const total = per * boxes + rem;

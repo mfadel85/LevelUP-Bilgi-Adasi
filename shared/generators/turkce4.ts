@@ -144,6 +144,27 @@ const SENTENCE_L3: McqSeed[] = [
     explanation: 'Pasta pişirmesinin amacı kardeşine sürpriz yapmaktır.',
     emoji: '🎂',
   },
+  {
+    prompt: '"Ödevlerini erken bitirirsen seninle parka gidebiliriz." cümlesi nasıl bir cümledir?',
+    correct: 'Koşul - Sonuç (Şart) cümlesi',
+    wrong: ['Sebep - Sonuç cümlesi', 'Karşılaştırma cümlesi', 'Soru cümlesi'],
+    explanation: 'Parka gitmenin gerçekleşmesi, ödevlerin erken bitirilmesi koşuluna bağlıdır.',
+    emoji: '🛝',
+  },
+  {
+    prompt: '"Kerem de sabahları kitap okumaya başladı." cümlesinden kesin olarak hangi bilgi çıkarılır?',
+    correct: 'Daha önce de sabah kitap okuyan başka kişiler vardı.',
+    wrong: ['Kerem akşamları hiç kitap okumaz.', 'Kerem en kalın kitabı okumuştur.', 'Sınıftaki herkes okumaya başladı.'],
+    explanation: '"de" bağlacı örtülü anlam katar: Kerem dışında da sabah kitap okuyanlar olduğu anlaşılır.',
+    emoji: '📖',
+  },
+  {
+    prompt: '"Ağaçlar yeni elbisesini giyip baharı karşıladı." cümlesinde hangi söz sanatı kullanılmıştır?',
+    correct: 'Kişileştirme (İnsana özgü özellik verme)',
+    wrong: ['Karşılaştırma', 'Benzetme', 'Zıtlık'],
+    explanation: 'Ağaçlara elbise giymek ve misafir karşılamak gibi insana ait özellikler verilmiştir.',
+    emoji: '🌳',
+  },
 ];
 
 const SENTENCE_L4: McqSeed[] = [
@@ -182,6 +203,27 @@ const SENTENCE_L4: McqSeed[] = [
     explanation: 'Arıların çiçeklerden nektar toplayıp bal yapması gerçek bir doğa olayıdır.',
     emoji: '🐝',
   },
+  {
+    prompt: '"Dünyalar kadar ödevim var!" cümlesinde hangi söz sanatı kullanılmıştır?',
+    correct: 'Abartma (Mübalağa)',
+    wrong: ['Benzetme', 'Tanımlama', 'Soru'],
+    explanation: 'Ödevin miktarı gerçekte olamayacak kadar büyütülerek abartılmıştır.',
+    emoji: '📝',
+  },
+  {
+    prompt: 'Mini Paragraf: "Kuşlar göç etmeden önce sürüler halinde toplanır. Uzun yolculuk boyunca birbirlerine rüzgarı keserek yardım ederler. Böylece en zayıf kuş bile hedefe ulaşır." Ana fikir nedir?',
+    correct: 'Birlikte ve yardımlaşarak zor yolculuklar başarılır.',
+    wrong: ['Kuşlar sadece yazın uçarlar.', 'Rüzgar kuşların uçmasını engeller.', 'En güçlü kuşlar yalnız uçar.'],
+    explanation: 'Metin sürü halindeki yardımlaşmanın herkesi hedefe ulaştırdığını vurgulamaktadır.',
+    emoji: '🕊️',
+  },
+  {
+    prompt: '"Matematik dersinde üçgenin açılarını ölçtük." cümlesindeki "açı" kelimesi hangi anlamda kullanılmıştır?',
+    correct: 'Terim anlam',
+    wrong: ['Mecaz anlam', 'Zıt anlam', 'Abartmalı anlam'],
+    explanation: 'Bir bilim veya ders alanına özgü kavramlara terim anlamlı kelime denir.',
+    emoji: '📐',
+  },
 ];
 
 const SENTENCE_L5: McqSeed[] = [
@@ -219,6 +261,20 @@ const SENTENCE_L5: McqSeed[] = [
     wrong: ['Zaman kaybı', 'Kış mevsimi', 'Acelecilik'],
     explanation: 'Küçük birikimler zamanla büyük değerlere ulaşır; tutumlu olmalıyız.',
     emoji: '💧',
+  },
+  {
+    prompt: '"Arkadaşımın kırıcı sözleri kalbimi çok kırdı." cümlesindeki "kırdı" kelimesi hangi anlamdadır?',
+    correct: 'Mecaz anlam',
+    wrong: ['Gerçek anlam', 'Terim anlam', 'Eş sesli sayı'],
+    explanation: 'Kalp cam gibi fiziksel olarak kırılmaz; "üzmek" anlamında mecaz kullanılmıştır.',
+    emoji: '💔',
+  },
+  {
+    prompt: 'Hangi cümlede özel isme gelen ek kesme işaretiyle ( \') DOĞRU ayrılmıştır?',
+    correct: 'Yarın Ankara\'ya trenle gideceğiz.',
+    wrong: ['Yarın Ankaraya\' trenle gideceğiz.', 'Türk\'çe dersini çok seviyorum.', 'Ahmet\'gil bize misafirliğe geldi.'],
+    explanation: 'Şehir adı Ankara\'ya gelen hal eki kesme ile ayrılır; yapım ekleri (-çe, -gil) kesmeyle ayrılmaz!',
+    emoji: '✒️',
   },
 ];
 
@@ -427,6 +483,20 @@ const SYNONYM_L5: McqSeed[] = [
     wrong: ['Barışın zıttı sulh, eş anlamlısı kavga', 'Barışın zıttı sevgi, eş anlamlısı dostluk', 'Barışın zıttı oyun, eş anlamlısı yarış'],
     explanation: 'Barış (sulh) ve savaş (harp) birbirinin zıt anlamlısıdır.',
     emoji: '🕊️',
+  },
+  {
+    prompt: '"Dolu" kelimesi hangi cümlede "boş" kelimesinin zıttı olarak kullanılmıştır?',
+    correct: 'Sırt çantam kitaplarla tamamen doluydu.',
+    wrong: ['Öğleden sonra bahçeye ceviz büyüklüğünde dolu yağdı.', 'Dolu yağışı yüzünden arabalar durdu.', 'Havadan yağan dolu tanelerini izledik.'],
+    explanation: 'İlk cümlede "doluluk" durumunu anlatır ve "boş"un zıttıdır; diğerlerinde yağış türüdür.',
+    emoji: '🎒',
+  },
+  {
+    prompt: '"Acı" kelimesi hangi cümlede mecaz anlamda kullanılmıştır?',
+    correct: 'Yıllar sonra duyduğu acı haberle sarsıldı.',
+    wrong: ['Çiğ köfteye biraz fazla acı biber katmışlar.', 'İlacın tadı biraz acı geldi.', 'Bu acı turşu boğazımı yaktı.'],
+    explanation: '"Acı haber" ifadesi tat alma duyusu değil, üzüntü veren anlamında mecazdır!',
+    emoji: '💭',
   },
 ];
 

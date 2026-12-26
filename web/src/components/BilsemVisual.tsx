@@ -502,9 +502,10 @@ export function BilsemVisual({ visual }: { visual: Visual }) {
       return (
         <div className="flex items-center justify-center gap-4">
           <GridSvg grid={visual.grid} boxSize={96} />
-          <div className="flex flex-col items-center text-amber-600 font-black">
-            <span className="text-3xl">↻</span>
+          <div className="flex flex-col items-center text-amber-600 font-black text-center">
+            <span className="text-3xl">{visual.ccw ? '↺' : '↻'}</span>
             <span className="text-sm">{visual.deg}°</span>
+            {visual.ccw && <span className="text-[10px] text-rose-600">Ters Yön</span>}
           </div>
           <div className="w-24 h-24 rounded-xl border-3 border-dashed border-rose-400 flex items-center justify-center text-4xl font-black text-rose-500">?</div>
         </div>
@@ -718,6 +719,281 @@ export function BilsemVisual({ visual }: { visual: Visual }) {
 
     case 'b_strips':
       return <ScrambledStripsSvg label={visual.label} order={visual.order} />;
+
+    case 'b_mirror_dir': {
+      const qBox = (
+        <div className="w-24 h-24 rounded-xl border-3 border-dashed border-rose-400 flex items-center justify-center text-4xl font-black text-rose-500">
+          ?
+        </div>
+      );
+      if (visual.dir === 'right' || visual.dir === 'left') {
+        const line = (
+          <div className="flex flex-col items-center">
+            <span className="text-[10px] font-black text-sky-600">AYNA</span>
+            <div className="w-1 h-24 border-r-4 border-dashed border-sky-400" />
+          </div>
+        );
+        return (
+          <div className="flex items-center justify-center gap-4">
+            {visual.dir === 'right' ? <GridSvg grid={visual.grid} boxSize={96} /> : qBox}
+            {line}
+            {visual.dir === 'right' ? qBox : <GridSvg grid={visual.grid} boxSize={96} />}
+          </div>
+        );
+      }
+      const hLine = (
+        <div className="flex flex-col items-center gap-0.5">
+          <span className="text-[10px] font-black text-sky-600">{visual.dir === 'bottom' ? 'GÖL / SU' : 'AYNA'}</span>
+          <div className="w-28 border-b-4 border-dashed border-sky-400" />
+        </div>
+      );
+      return (
+        <div className="flex flex-col items-center gap-2">
+          {visual.dir === 'bottom' ? <GridSvg grid={visual.grid} boxSize={92} /> : qBox}
+          {hLine}
+          {visual.dir === 'bottom' ? qBox : <GridSvg grid={visual.grid} boxSize={92} />}
+        </div>
+      );
+    }
+
+    case 'b_grid_negative':
+      return (
+        <div className="flex items-center justify-center gap-4">
+          <GridSvg grid={visual.grid} boxSize={108} />
+          <div className="flex flex-col items-center text-violet-600 font-black">
+            <span className="text-2xl">⇄</span>
+            <span className="text-[10px]">NEGATİF</span>
+          </div>
+          <div className="w-24 h-24 rounded-xl border-3 border-dashed border-rose-400 flex items-center justify-center text-4xl font-black text-rose-500">?</div>
+        </div>
+      );
+
+    case 'b_paper_punch': {
+      const size = 128;
+      const cell = size / 4;
+      const foldV = visual.fold === 'v' || visual.fold === 'vh';
+      const foldH = visual.fold === 'h' || visual.fold === 'vh';
+      return (
+        <div className="flex flex-col items-center gap-2">
+          <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="rounded-xl border-2 border-slate-700 bg-white">
+            {/* Shaded folded region */}
+            <rect
+              x={foldV ? size / 2 : 0}
+              y={foldH ? size / 2 : 0}
+              width={foldV ? size / 2 : size}
+              height={foldH ? size / 2 : size}
+              fill="#e0f2fe"
+            />
+            {/* Grid guide */}
+            {[1, 2, 3].map((k) => (
+              <g key={k}>
+                <line x1={k * cell} y1={0} x2={k * cell} y2={size} stroke="#cbd5e1" strokeWidth="1" />
+                <line x1={0} y1={k * cell} x2={size} y2={k * cell} stroke="#cbd5e1" strokeWidth="1" />
+              </g>
+            ))}
+            {/* Fold lines */}
+            {foldV && <line x1={size / 2} y1={0} x2={size / 2} y2={size} stroke="#0284c7" strokeWidth="3" strokeDasharray="6 4" />}
+            {foldH && <line x1={0} y1={size / 2} x2={size} y2={size / 2} stroke="#0284c7" strokeWidth="3" strokeDasharray="6 4" />}
+            {/* Punched holes */}
+            {visual.holes.map(([r, c], i) => (
+              <circle
+                key={i}
+                cx={c * cell + cell / 2}
+                cy={r * cell + cell / 2}
+                r={cell * 0.28}
+                fill="#0f172a"
+              />
+            ))}
+          </svg>
+          <span className="text-[11px] font-black text-sky-700">
+            {visual.fold === 'vh' ? '2 kez katlandı (4 kat)' : '1 kez katlandı (2 kat)'}
+          </span>
+        </div>
+      );
+    }
+
+    case 'b_top_view':
+      return (
+        <div className="flex flex-col items-center gap-1">
+          <IsoCubes cols={visual.cols} />
+          <span className="text-[11px] font-black text-sky-700">⬇ Üstten görünüm nasıl olur?</span>
+        </div>
+      );
+
+    case 'b_shadow': {
+      const sh = Boolean(visual.shadow);
+      const fl = visual.flaw ?? 'none';
+      const dark = '#0f172a';
+      const size = sh ? 76 : 124;
+      const stroke = sh ? dark : '#1e293b';
+      const strokeW = sh ? 1.5 : 2.5;
+      const flipX = fl === 'mirror' ? 'translate(100,0) scale(-1,1)' : undefined;
+
+      return (
+        <svg width={size} height={size} viewBox="0 0 100 100" className="mx-auto">
+          <g transform={flipX}>
+            {visual.figure === 'rocket' && (
+              <g stroke={stroke} strokeWidth={strokeW} strokeLinejoin="round">
+                {/* Nose cone: top flaw makes it flat square */}
+                {fl === 'top' ? (
+                  <rect x="36" y="10" width="28" height="22" fill={sh ? dark : '#facc15'} />
+                ) : (
+                  <polygon points="50,6 36,32 64,32" fill={sh ? dark : '#facc15'} />
+                )}
+                {/* Body */}
+                <rect x="36" y="32" width="28" height="40" fill={sh ? dark : '#3b82f6'} />
+                {/* Window */}
+                {!sh && <circle cx="50" cy="46" r="8" fill="#bae6fd" stroke="#1e293b" strokeWidth="2.2" />}
+                {/* Left wing (omitted when mirror flaw; right omitted when fin flaw) */}
+                {fl !== 'mirror' && (
+                  <polygon points="36,52 16,74 36,70" fill={sh ? dark : '#ef4444'} />
+                )}
+                {fl !== 'fin' && (
+                  <polygon points="64,52 84,74 64,70" fill={sh ? dark : '#ef4444'} />
+                )}
+                {/* Exhaust flame: flag flaw makes wide 3-prong flame */}
+                {fl === 'flag' ? (
+                  <polygon points="34,72 28,94 42,84 50,96 58,84 72,94 66,72" fill={sh ? dark : '#f97316'} />
+                ) : (
+                  <polygon points="43,72 50,94 57,72" fill={sh ? dark : '#f97316'} />
+                )}
+              </g>
+            )}
+
+            {visual.figure === 'castle' && (
+              <g stroke={stroke} strokeWidth={strokeW} strokeLinejoin="round">
+                {/* Left tall tower */}
+                <rect x="14" y="34" width="22" height="54" fill={sh ? dark : '#14b8a6'} />
+                <polygon points="12,34 25,14 38,34" fill={sh ? dark : '#f97316'} />
+                {!sh && <rect x="21" y="42" width="8" height="10" fill="#e0f2fe" stroke="#1e293b" strokeWidth="2" />}
+                {/* Flagpole + flag (flipped left on flag flaw) */}
+                <line x1="25" y1="14" x2="25" y2="3" stroke={stroke} strokeWidth="2.5" />
+                {fl === 'flag' ? (
+                  <polygon points="25,3 8,7 25,11" fill={sh ? dark : '#ef4444'} />
+                ) : (
+                  <polygon points="25,3 42,7 25,11" fill={sh ? dark : '#ef4444'} />
+                )}
+                {/* Center wall */}
+                <path
+                  d={
+                    fl === 'fin'
+                      ? 'M36,54 H44 V46 H50 V54 H58 V46 H64 V88 H36 Z'
+                      : 'M36,54 H44 V46 H50 V54 H58 V46 H64 V88 H57 V74 A7,7 0 0,0 43,74 V88 H36 Z'
+                  }
+                  fill={sh ? dark : '#facc15'}
+                />
+                {/* Right tower (pointed roof when top flaw) */}
+                <rect x="64" y="42" width="22" height="46" fill={sh ? dark : '#8b5cf6'} />
+                {fl === 'top' ? (
+                  <polygon points="62,42 75,24 88,42" fill={sh ? dark : '#ec4899'} />
+                ) : (
+                  <path d="M64,42 V36 H70 V42 H76 V36 H82 V42 H86 V44 H64 Z" fill={sh ? dark : '#8b5cf6'} />
+                )}
+              </g>
+            )}
+
+            {visual.figure === 'robot' && (
+              <g stroke={stroke} strokeWidth={strokeW} strokeLinejoin="round">
+                {/* Angled antenna (left on top flaw, right normally) */}
+                {fl === 'top' ? (
+                  <>
+                    <line x1="50" y1="22" x2="36" y2="9" stroke={stroke} strokeWidth="3" />
+                    <circle cx="35" cy="8" r="4" fill={sh ? dark : '#facc15'} />
+                  </>
+                ) : (
+                  <>
+                    <line x1="50" y1="22" x2="64" y2="9" stroke={stroke} strokeWidth="3" />
+                    <circle cx="65" cy="8" r="4" fill={sh ? dark : '#facc15'} />
+                  </>
+                )}
+                {/* Head + right ear knob */}
+                <rect x="33" y="22" width="34" height="22" rx="5" fill={sh ? dark : '#3b82f6'} />
+                <rect x="67" y="28" width="6" height="10" rx="2" fill={sh ? dark : '#ef4444'} />
+                {!sh && (
+                  <>
+                    <circle cx="43" cy="31" r="4" fill="#ffffff" />
+                    <rect x="53" y="27" width="8" height="8" fill="#facc15" />
+                  </>
+                )}
+                {/* Torso */}
+                <rect x="31" y="46" width="38" height="30" rx="4" fill={sh ? dark : '#10b981'} />
+                {/* Arms */}
+                {fl === 'flag' ? (
+                  <>
+                    <path d="M31,52 L16,72" stroke={stroke} strokeWidth="6" strokeLinecap="round" />
+                    <circle cx="15" cy="74" r="5" fill={sh ? dark : '#ef4444'} />
+                  </>
+                ) : (
+                  <>
+                    <path d="M31,52 L15,36" stroke={stroke} strokeWidth="6" strokeLinecap="round" />
+                    <circle cx="13" cy="34" r="5" fill={sh ? dark : '#ef4444'} />
+                  </>
+                )}
+                {fl === 'fin' ? (
+                  <>
+                    <path d="M69,52 L85,36" stroke={stroke} strokeWidth="6" strokeLinecap="round" />
+                    <circle cx="87" cy="34" r="5" fill={sh ? dark : '#ef4444'} />
+                  </>
+                ) : (
+                  <>
+                    <path d="M69,52 L84,72" stroke={stroke} strokeWidth="6" strokeLinecap="round" />
+                    <circle cx="85" cy="74" r="5" fill={sh ? dark : '#ef4444'} />
+                  </>
+                )}
+                {/* Legs */}
+                <rect x="36" y="76" width="9" height="16" rx="2" fill={sh ? dark : '#facc15'} />
+                <rect x="55" y="76" width="9" height="16" rx="2" fill={sh ? dark : '#8b5cf6'} />
+              </g>
+            )}
+
+            {visual.figure === 'fish' && (
+              <g stroke={stroke} strokeWidth={strokeW} strokeLinejoin="round">
+                {/* Dorsal fin */}
+                {fl !== 'top' && (
+                  <polygon
+                    points={fl === 'flag' ? '34,34 46,12 54,28 62,14 68,34' : '36,34 48,14 62,34'}
+                    fill={sh ? dark : '#facc15'}
+                  />
+                )}
+                {/* Bottom fin */}
+                {fl !== 'fin' && <polygon points="44,68 54,84 62,68" fill={sh ? dark : '#ef4444'} />}
+                {/* Tail */}
+                <polygon
+                  points={fl === 'flag' ? '72,50 92,34 92,66' : '70,50 92,32 86,50 92,68'}
+                  fill={sh ? dark : '#8b5cf6'}
+                />
+                {/* Body */}
+                <ellipse cx="44" cy="50" rx="30" ry="20" fill={sh ? dark : '#14b8a6'} />
+                {!sh && <circle cx="26" cy="46" r="4" fill="#ffffff" stroke="#1e293b" strokeWidth="2" />}
+                {!sh && <circle cx="25" cy="46" r="2" fill="#0f172a" stroke="none" />}
+              </g>
+            )}
+
+            {visual.figure === 'boat' && (
+              <g stroke={stroke} strokeWidth={strokeW} strokeLinejoin="round">
+                {/* Mast */}
+                <line x1="50" y1="14" x2="50" y2="68" stroke={stroke} strokeWidth="3.5" />
+                {/* Flag (omitted on fin, flipped left on flag) */}
+                {fl !== 'fin' && (
+                  <polygon
+                    points={fl === 'flag' ? '50,14 32,20 50,26' : '50,14 68,20 50,26'}
+                    fill={sh ? dark : '#ef4444'}
+                  />
+                )}
+                {/* Left sail */}
+                <polygon points="48,26 18,64 48,64" fill={sh ? dark : '#facc15'} />
+                {/* Extra right sail on top flaw */}
+                {fl === 'top' && <polygon points="52,32 80,64 52,64" fill={sh ? dark : '#38bdf8'} />}
+                {/* Cabin bump on right deck */}
+                <rect x="58" y="58" width="16" height="10" rx="2" fill={sh ? dark : '#f97316'} />
+                {/* Hull */}
+                <polygon points="10,68 90,68 78,86 22,86" fill={sh ? dark : '#8b5cf6'} />
+              </g>
+            )}
+          </g>
+        </svg>
+      );
+    }
 
     case 'b_square_grid': {
       const cell = 52;

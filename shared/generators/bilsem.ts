@@ -11,6 +11,13 @@ import {
   genSubPatternMatch,
   genTriGridMatch,
 } from './bilsem_samples.ts';
+import {
+  genGridNegative,
+  genMirrorDir,
+  genPaperPunch,
+  genShadowMatch,
+  genTopView,
+} from './bilsem_newpatch.ts';
 import { genId, numberChoices, pick, randInt, shuffle, type Rng } from './util.ts';
 
 const PALETTE = ['#fbbf24', '#38bdf8', '#a855f7', '#34d399', '#fb7185'];
@@ -53,7 +60,7 @@ function makeUniqueGridChoices(
   };
 }
 
-function mirrorCells(cells: (string | null)[], size: 2 | 3): (string | null)[] {
+function mirrorCells(cells: (string | null)[], size: 2 | 3 | 4): (string | null)[] {
   const out = [...cells];
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
@@ -63,7 +70,7 @@ function mirrorCells(cells: (string | null)[], size: 2 | 3): (string | null)[] {
   return out;
 }
 
-function rotateCells90(cells: (string | null)[], size: 2 | 3): (string | null)[] {
+function rotateCells90(cells: (string | null)[], size: 2 | 3 | 4): (string | null)[] {
   const out = [...cells];
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
@@ -73,7 +80,7 @@ function rotateCells90(cells: (string | null)[], size: 2 | 3): (string | null)[]
   return out;
 }
 
-function rotateIdx90(idx: number, size: 2 | 3): number {
+function rotateIdx90(idx: number, size: 2 | 3 | 4): number {
   const r = Math.floor(idx / size);
   const c = idx % size;
   return c * size + (size - 1 - r);
@@ -170,6 +177,13 @@ export function genBilsemPattern(level: Level, rng: Rng): Question {
     ['PORTAKAL', 'KARTOP'],
     ['KELEBEK', 'BEKLE'],
     ['KARANFİL', 'FİNAL'],
+    ['BİLGİSAYAR', 'SARAY'],
+    ['ÇİÇEKLER', 'ELÇİ'],
+    ['MANDALİNA', 'LİMAN'],
+    ['SANDALYE', 'YASAL'],
+    ['KÜTÜPHANE', 'TEKNE'],
+    ['BALONCUK', 'KONU'],
+    ['DOMATES', 'SEDA'],
   ];
   const [sampleWord, targetWord] = pick(rng, pairs);
   const digits = shuffle(rng, ['1', '2', '3', '4', '5', '6', '7', '8', '9']);
@@ -397,10 +411,28 @@ export function genBilsemLogic(level: Level, rng: Rng): Question {
 // 4. BİLSEM Exam Mode (Kolay • Orta • Zor mix inspired by real PDFs)
 // =====================================================================
 
-function pickExamTier(rng: Rng): { tier: 'Kolay' | 'Orta' | 'Zor'; diff: Level; choiceCount: number } {
+export interface BilsemExamStage {
+  tier: 'Kolay' | 'Orta' | 'Zor';
+  diff: Level;
+  choiceCount: number;
+}
+
+function pickExamTier(rng: Rng): BilsemExamStage {
   const r = rng();
   if (r < 0.3) return { tier: 'Kolay', diff: 2, choiceCount: 4 };
   if (r < 0.7) return { tier: 'Orta', diff: 3, choiceCount: 4 };
+  return { tier: 'Zor', diff: 5, choiceCount: 5 };
+}
+
+/** Deterministic gradual difficulty ramp from Kolay -> Orta -> Zor across a full exam. */
+export function pickFullExamStage(qIndex: number, totalCount: number): BilsemExamStage {
+  const p = totalCount > 1 ? qIndex / (totalCount - 1) : 0;
+  if (p < 0.31) {
+    return { tier: 'Kolay', diff: p < 0.16 ? 1 : 2, choiceCount: 4 };
+  }
+  if (p < 0.7) {
+    return { tier: 'Orta', diff: p < 0.5 ? 3 : 4, choiceCount: 4 };
+  }
   return { tier: 'Zor', diff: 5, choiceCount: 5 };
 }
 
@@ -534,13 +566,13 @@ function genXorGrid(base: { id: string; skill: string; grade: number; difficulty
   };
 }
 
-export function genBilsemExam(skill: string, _level: Level, rng: Rng): Question {
-  const { tier, diff, choiceCount } = pickExamTier(rng);
+export function genBilsemExam(skill: string, _level: Level, rng: Rng, forcedStage?: BilsemExamStage): Question {
+  const { tier, diff, choiceCount } = forcedStage ?? pickExamTier(rng);
   const prefix = skill === 'b1.visual' ? 'b1vis' : skill === 'b1.logic' ? 'b1log' : 'b1pat';
   const base = { id: genId(`${prefix}ex`), skill, grade: 1, difficulty: diff, source: 'generator' as const };
 
   if (skill === 'b1.visual') {
-    const kind = randInt(rng, 0, 8);
+    const kind = randInt(rng, 0, 13);
     if (kind === 0) return genAnalogy(base, tier, choiceCount, rng);
     if (kind === 1) return genXorGrid(base, tier, choiceCount, rng);
     if (kind === 2) return genOddOneOut(base, tier, choiceCount, rng);
@@ -548,26 +580,34 @@ export function genBilsemExam(skill: string, _level: Level, rng: Rng): Question 
     if (kind === 4) return genTriGridMatch(base, tier, choiceCount, rng);
     if (kind === 5) return genScrambledStrips(base, tier, choiceCount, rng);
     if (kind === 6) return genSubPatternMatch(base, tier, choiceCount, rng);
-    if (kind === 7) {
-      // 3x3 Rotation including 270°
+    if (kind === 7) return genMirrorDir(base, tier, choiceCount, rng);
+    if (kind === 8) return genGridNegative(base, tier, choiceCount, rng);
+    if (kind === 9) return genPaperPunch(base, tier, choiceCount, rng);
+    if (kind === 10) return genTopView(base, tier, choiceCount, rng);
+    if (kind === 11) return genShadowMatch(base, tier, choiceCount, rng);
+    if (kind === 12) {
+      // 3x3 Rotation including 270° and counter-clockwise (saat yönünün tersi)
       const deg: 90 | 180 | 270 = tier === 'Kolay' ? pick(rng, [90, 180]) : pick(rng, [90, 180, 270]);
+      const ccw = deg !== 180 && (tier !== 'Kolay' || rng() < 0.4) && rng() < 0.45;
       const g = randomGrid(rng, 3, tier === 'Kolay' ? 2 : 3, true, 0.55);
-      const times: 1 | 2 | 3 = deg === 90 ? 1 : deg === 180 ? 2 : 3;
-      const correct = rotateGrid(g, times);
+      const cwTimes: 1 | 2 | 3 =
+        deg === 180 ? 2 : ccw ? (deg === 90 ? 3 : 1) : deg === 90 ? 1 : 3;
+      const correct = rotateGrid(g, cwTimes);
       const { choices, answer } = makeUniqueGridChoices(rng, correct, () => {
         const mutated = [...correct.cells];
         const i = randInt(rng, 0, 8), j = randInt(rng, 0, 8);
         [mutated[i], mutated[j]] = [mutated[j], mutated[i]];
         return { size: 3, cells: mutated, dot: rng() < 0.5 ? correct.dot : randInt(rng, 0, 8) };
       }, choiceCount);
+      const dirLabel = ccw ? 'saat yönünün TERSİNE' : 'saat yönünde';
       return {
         ...base,
         type: 'multiple_choice',
-        prompt: `Şekil saat yönünde ${deg}° döndürülürse hangi görüntü elde edilir?`,
-        visual: { kind: 'b_rotate', grid: g, deg },
+        prompt: `Şekil ${dirLabel} ${deg}° döndürülürse hangi görüntü elde edilir?`,
+        visual: { kind: 'b_rotate', grid: g, deg, ccw },
         choices,
         answer,
-        explanation: `Saat yönünde ${deg}° döndürüldüğünde her kare ve nokta yeni yerine geçer.`,
+        explanation: `${dirLabel} ${deg}° döndürüldüğünde her kare ve nokta yeni yerine geçer.`,
         tags: [tier, 'exam'],
       };
     }
@@ -595,26 +635,30 @@ export function genBilsemExam(skill: string, _level: Level, rng: Rng): Question 
   }
 
   if (skill === 'b1.pattern') {
-    const kind = randInt(rng, 0, 6);
+    const kind = randInt(rng, 0, 7);
     if (kind === 0) return genSeqBoxes(base, tier, choiceCount, rng);
     if (kind === 1) return genCrossTable(base, tier, choiceCount, rng);
     if (kind === 2) return genArrowSeq(base, tier, choiceCount, rng);
     if (kind === 3) return genShapeAnalogy(base, tier, choiceCount, rng);
     if (kind === 4) return genOddOneOut(base, tier, choiceCount, rng);
     if (kind === 5) return genAnalogy(base, tier, choiceCount, rng);
+    if (kind === 6) return genGridNegative(base, tier, choiceCount, rng);
     // Matrix or cipher tagged with tier
     const q = genBilsemPattern(diff, rng);
     return { ...q, id: base.id, tags: [tier, 'exam'] };
   }
 
   // b1.logic exam mode
-  const kind = randInt(rng, 0, 7);
+  const kind = randInt(rng, 0, 10);
   if (kind === 0) return genHiddenCode(base, tier, choiceCount, rng);
   if (kind === 1) return genCountTiles(base, tier, choiceCount, rng);
   if (kind === 2) return genSquareGridCount(base, tier, choiceCount, rng);
   if (kind === 3) return genSubPatternMatch(base, tier, choiceCount, rng);
   if (kind === 4) return genOddOneOut(base, tier, choiceCount, rng);
-  if (kind === 5) {
+  if (kind === 5) return genPaperPunch(base, tier, choiceCount, rng);
+  if (kind === 6) return genTopView(base, tier, choiceCount, rng);
+  if (kind === 7) return genShadowMatch(base, tier, choiceCount, rng);
+  if (kind === 8) {
     // Tall 3x3 unit cubes with hidden cubes
     const rows = tier === 'Kolay' ? 2 : 3;
     const colsCount = 3;
@@ -642,7 +686,7 @@ export function genBilsemExam(skill: string, _level: Level, rng: Rng): Question 
       tags: [tier, 'exam'],
     };
   }
-  if (kind === 6) {
+  if (kind === 9) {
     const shape = rng() < 0.5 ? 'tri' : 'rect';
     const parts = tier === 'Kolay' ? randInt(rng, 3, 4) : tier === 'Orta' ? randInt(rng, 4, 5) : randInt(rng, 5, 7);
     const total = (parts * (parts + 1)) / 2;
@@ -666,6 +710,13 @@ export function genBilsemExam(skill: string, _level: Level, rng: Rng): Question 
     { target: 'KALEM', fakes: ['KELEM', 'KALEN', 'KLAEM', 'KALME', 'KAMEL'] },
     { target: 'SİMİT', fakes: ['SİNİT', 'SİMİİ', 'SİMTİ', 'ŞİMİT', 'SMİİT'] },
     { target: 'YILDIZ', fakes: ['YILDZI', 'YIDIZ', 'YİLDIZ', 'YLIDIZ', 'YILDİZ'] },
+    { target: 'GÜNEŞ', fakes: ['GÜNŞE', 'GÜNES', 'ĞÜNEŞ', 'GENÜŞ', 'GÜNÜŞ'] },
+    { target: 'BULUT', fakes: ['BULTU', 'ULBUT', 'BULUR', 'BLUTU', 'BULUD'] },
+    { target: 'KİTAP', fakes: ['KTİAP', 'KİPAT', 'KİTPA', 'İKİTAP', 'KİTAb'] },
+    { target: 'ROKET', fakes: ['REKOT', 'ROKTE', 'ORKET', 'ROKAT', 'KROET'] },
+    { target: 'ÇİÇEK', fakes: ['ÇİKÇE', 'ÇEÇİK', 'ÇİÇKE', 'CİÇEK', 'ÇİÇAK'] },
+    { target: 'ELMAS', fakes: ['ELMSA', 'LEMAS', 'ELAMS', 'EMLAS', 'ELMAŞ'] },
+    { target: 'ASLAN', fakes: ['ALSAN', 'ASLANI', 'AŞLAN', 'ASLNA', 'SALAN'] },
   ];
   const w = pick(rng, words);
   const rowCount = tier === 'Zor' ? 5 : 4;
