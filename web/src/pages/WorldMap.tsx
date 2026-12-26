@@ -2,7 +2,7 @@ import confetti from 'canvas-confetti';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getActivePet, getPetMood, getSpeciesDef, petProgress } from '../../../shared/pets.ts';
+import { getActivePet, getPetMood, getSpeciesDef, isPetHungryToday, petProgress } from '../../../shared/pets.ts';
 import { karmaId, subjectsForGrade } from '../../../shared/skills.ts';
 import { getStickerTheme, STICKERS } from '../../../shared/stickers.ts';
 import { Mascot } from '../components/Mascot.tsx';
@@ -46,6 +46,8 @@ export function WorldMap() {
   const petProg = activePet ? petProgress(activePet.xp) : null;
   const petDef = activePet ? getSpeciesDef(activePet.species) : null;
   const freeTreatReady = Boolean(activePet && petCollection?.lastFreeTreatDate !== today);
+  const feedQuestReady = Boolean(activePet && petCollection?.lastDailyFeedQuestDate !== today);
+  const petHungry = isPetHungryToday(petCollection, today);
 
   async function quickPetCuddle() {
     if (!profile || !activePet) return;
@@ -161,7 +163,7 @@ export function WorldMap() {
                   species={activePet.species}
                   stage={petProg.stage}
                   accessory={activePet.accessory}
-                  mood={getPetMood(activePet)}
+                  mood={getPetMood(activePet, petCollection, today)}
                   size={84}
                   bounceKey={petBounce}
                 />
@@ -172,14 +174,26 @@ export function WorldMap() {
                   <span className="px-2 py-0.5 rounded-full bg-white text-violet-800 text-[11px] font-black">
                     Sv.{petProg.stage} • {petDef.stageNames[petProg.stage - 1]}
                   </span>
-                  {freeTreatReady && (
+                  {feedQuestReady && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black animate-pulse">
+                      🍓 Karnım Acıktı! Beni Besle!
+                    </span>
+                  )}
+                  {!feedQuestReady && freeTreatReady && (
                     <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black animate-pulse">
                       🍎 Bedava Mama Hazır!
                     </span>
                   )}
                 </div>
                 <div className="text-xs font-bold text-slate-600 mt-0.5">
-                  {petBubble ?? (petProg.isMax ? '🏆 Efsane aşamaya ulaştı!' : `Sonraki evrime ${petProg.remaining} XP kaldı`)}
+                  {petBubble ??
+                    (petHungry
+                      ? mistakeCount > 0
+                        ? 'Karnım gurulduyor! 🍓 Eski hatalarımız + Matematik/Türkçe ile beni büyütür müsün?'
+                        : 'Karnım acıktııı! 🍓 4 mini Matematik & Türkçe sorusuyla beni besler misin?'
+                      : petProg.isMax
+                        ? '🏆 Efsane aşamaya ulaştı!'
+                        : `Sonraki evrime ${petProg.remaining} XP kaldı`)}
                 </div>
                 <div className="w-full max-w-xs h-2.5 bg-white/80 rounded-full overflow-hidden mt-1.5 border border-violet-200">
                   <div
@@ -190,12 +204,16 @@ export function WorldMap() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
               <button
-                onClick={quickPetCuddle}
-                className="kid-btn px-3.5 py-2.5 bg-pink-500 hover:bg-pink-600 text-white text-xs shadow-[0_3px_0_#be185d]"
+                onClick={() => { playClick(); nav('/pet-quest'); }}
+                className={`kid-btn px-4 py-2.5 text-xs font-black ${
+                  feedQuestReady
+                    ? 'bg-gradient-to-r from-rose-500 to-amber-500 hover:from-rose-600 hover:to-amber-600 text-white shadow-[0_3px_0_#be123c]'
+                    : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-[0_3px_0_#047857]'
+                }`}
               >
-                💕 Sev
+                {feedQuestReady ? '🍓 Büyüt Beni!' : '🍓 Ekstra Besle'}
               </button>
               <button
                 onClick={() => { playClick(); nav('/pet'); }}

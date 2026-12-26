@@ -36,7 +36,9 @@ import type {
   Level,
   MasteryRow,
   PetAccessory,
+  PetDailyQuest,
   PetHabitat,
+  PetQuestItem,
   PetSpecies,
   Prize,
   Profile,
@@ -1395,6 +1397,202 @@ app.put<{ Body: { profileId: string; name?: string; accessory?: PetAccessory; ha
   settings.pet.pets[active.species] = active;
   db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
   return { state: getProfileState(profileId) };
+});
+
+app.get<{ Params: { profileId: string } }>('/api/pet/daily-quest/:profileId', async (req, reply) => {
+  const { profileId } = req.params;
+  const row = db.prepare('SELECT id, grade, settings_json FROM profiles WHERE id = ?').get(profileId) as
+    | { id: string; grade: number; settings_json: string }
+    | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  const today = new Date().toISOString().slice(0, 10);
+  const alreadyDoneToday = settings.pet?.lastDailyFeedQuestDate === today;
+
+  const skillSubjectMap = new Map(SKILLS.map((s) => [s.id, s.subject]));
+  const seenIds = new Set<string>();
+  const seenSigs = new Set<string>();
+
+  const mathItems: PetQuestItem[] = [];
+  const turkceItems: PetQuestItem[] = [];
+
+  // 1. Pull up to 2 past mistakes (prefer 1 Math + 1 Türkçe, self-checkable only)
+  const mistakeRows = db
+    .prepare('SELECT id, skill, question_json FROM mistakes WHERE profile_id = ? AND resolved_at IS NULL ORDER BY wrong_count DESC, last_wrong_at DESC LIMIT 20')
+    .all(profileId) as { id: string; skill: string; question_json: string }[];
+
+  for (const m of mistakeRows) {
+    if (mathItems.length + turkceItems.length >= 2) break;
+    const subj = skillSubjectMap.get(m.skill);
+    if (subj !== 'math' && subj !== 'turkce') continue;
+    let q: Question;
+    try {
+      q = JSON.parse(m.question_json) as Question;
+    } catch {
+      continue;
+    }
+    if (!q || q.type === 'read_aloud') continue;
+    const sig = signature(q);
+    if (seenIds.has(q.id) || seenSigs.has(sig)) continue;
+    if (subj === 'math' && mathItems.length < 2) {
+      // If we already have 1 math mistake, leave room for a turkce mistake unless none exist
+      if (mathItems.length === 1 && turkceItems.length === 0) continue;
+      mathItems.push({ question: q, subject: 'math', fromMistake: true, mistakeId: m.id });
+      seenIds.add(q.id);
+      seenSigs.add(sig);
+    } else if (subj === 'turkce' && turkceItems.length < 2) {
+      if (turkceItems.length === 1 && mathItems.length === 0) continue;
+      turkceItems.push({ question: q, subject: 'turkce', fromMistake: true, mistakeId: m.id });
+      seenIds.add(q.id);
+      seenSigs.add(sig);
+    }
+  }
+
+  // Helper to generate or draw a fresh question at the child's mastery level
+  const pickFresh = (skillPool: string[]): Question | null => {
+    const shuffled = [...skillPool].sort(() => Math.random() - 0.5);
+    for (const sk of shuffled) {
+      const mRow = db.prepare('SELECT level, override FROM mastery WHERE profile_id = ? AND skill = ?').get(profileId, sk) as
+        | { level: number; override: number | null }
+        | undefined;
+      const lvl = startLevel(mRow?.level, mRow?.override) as Level;
+      if (hasGenerator(sk)) {
+        const combined = new Set([...seenIds, ...seenSigs]);
+        const q = generate(sk, lvl, combined);
+        seenIds.add(q.id);
+        seenSigs.add(signature(q));
+        return q;
+      }
+      const bankRows = db.prepare('SELECT * FROM questions WHERE skill = ?').all(sk) as any[];
+      const unseen = bankRows.filter((r) => !seenIds.has(r.id));
+      const pool = unseen.length > 0 ? unseen : bankRows;
+      if (pool.length > 0) {
+        pool.sort((a, b) => Math.abs(a.difficulty - lvl) - Math.abs(b.difficulty - lvl));
+        const bestDist = Math.abs(pool[0].difficulty - lvl);
+        const cands = pool.filter((r) => Math.abs(r.difficulty - lvl) === bestDist);
+        const picked = cands[Math.floor(Math.random() * cands.length)];
+        const q = rowToQuestion(picked);
+        seenIds.add(q.id);
+        seenSigs.add(signature(q));
+        return q;
+      }
+    }
+    return null;
+  };
+
+  const mathSkills = row.grade <= 1 ? ['m1.add', 'm1.sub'] : ['m4.mul', 'm4.div', 'm4.frac', 'm4.geo'];
+  const turkceSkills = row.grade <= 1 ? ['t1.object'] : ['t4.sentence', 't4.synonym'];
+
+  while (mathItems.length < 2) {
+    const q = pickFresh(mathSkills);
+    if (!q) break;
+    mathItems.push({ question: q, subject: 'math', fromMistake: false });
+  }
+  while (turkceItems.length < 2) {
+    const q = pickFresh(turkceSkills);
+    if (!q) break;
+    turkceItems.push({ question: q, subject: 'turkce', fromMistake: false });
+  }
+  // Fallback if bank-based turkce (grade 1 in minimal test DB) had < 2 items
+  while (mathItems.length + turkceItems.length < 4) {
+    const q = pickFresh(mathSkills);
+    if (!q) break;
+    mathItems.push({ question: q, subject: 'math', fromMistake: false });
+  }
+
+  // Interleave Math & Türkçe for variety
+  const items: PetQuestItem[] = [];
+  const maxLen = Math.max(mathItems.length, turkceItems.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (mathItems[i]) items.push(mathItems[i]);
+    if (turkceItems[i]) items.push(turkceItems[i]);
+  }
+
+  const quest: PetDailyQuest = {
+    alreadyDoneToday,
+    totalCount: items.length,
+    mistakeCountIncluded: items.filter((i) => i.fromMistake).length,
+    items,
+  };
+  return quest;
+});
+
+app.post<{
+  Body: { profileId: string; correctCount: number; totalCount: number; resolvedMistakeIds?: string[] };
+}>('/api/pet/daily-quest/complete', async (req, reply) => {
+  const { profileId, correctCount = 0, totalCount = 4, resolvedMistakeIds = [] } = req.body ?? {};
+  const row = db.prepare('SELECT id, settings_json FROM profiles WHERE id = ?').get(profileId) as
+    | { id: string; settings_json: string }
+    | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+
+  const now = new Date().toISOString();
+  const today = now.slice(0, 10);
+
+  // Resolve any mistakes rescued during the pet feeding quest
+  let resolvedMistakes = 0;
+  for (const mId of resolvedMistakeIds) {
+    if (!mId) continue;
+    const upd = db
+      .prepare('UPDATE mistakes SET resolved_at = ? WHERE id = ? AND profile_id = ? AND resolved_at IS NULL')
+      .run(now, mId, profileId);
+    if (upd.changes > 0) resolvedMistakes++;
+  }
+
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  const active = getActivePet(settings.pet);
+  const alreadyDoneToday = settings.pet?.lastDailyFeedQuestDate === today;
+  const clampedCorrect = Math.max(0, Math.min(Math.max(1, totalCount), Math.round(correctCount)));
+
+  const awardedPetXp = alreadyDoneToday
+    ? Math.max(5, clampedCorrect * 4)
+    : 15 + clampedCorrect * 10;
+  const awardedPuan = (alreadyDoneToday ? Math.max(5, clampedCorrect * 3) : 20 + clampedCorrect * 5) + resolvedMistakes * 10;
+
+  let prevStage = 1;
+  let newStage = 1;
+  let evolved = false;
+  let stageName = '';
+  let careStreak = settings.pet?.careStreak ?? 0;
+
+  if (active && settings.pet) {
+    prevStage = petStageForXp(active.xp);
+    active.xp += awardedPetXp;
+    active.hunger = 100;
+    active.happiness = 100;
+    settings.pet.lastDailyFeedQuestDate = today;
+    careStreak = touchPetCareStreak(settings.pet, today);
+    settings.pet.pets[active.species] = active;
+    newStage = petStageForXp(active.xp);
+    evolved = newStage > prevStage;
+    stageName = getSpeciesDef(active.species).stageNames[newStage - 1];
+  } else {
+    settings.pendingPetXp = (settings.pendingPetXp ?? 0) + awardedPetXp;
+  }
+
+  db.prepare('UPDATE profiles SET puan = puan + ?, xp = xp + ?, settings_json = ? WHERE id = ?').run(
+    awardedPuan,
+    awardedPuan,
+    JSON.stringify(settings),
+    profileId,
+  );
+  const fg = getFamilyGoal();
+  fg.current += awardedPuan;
+  setSetting(db, 'familyGoal', JSON.stringify(fg));
+
+  return {
+    state: getProfileState(profileId),
+    awardedPuan,
+    awardedPetXp,
+    resolvedMistakes,
+    evolved,
+    prevStage,
+    newStage,
+    stageName,
+    careStreak,
+    alreadyDoneToday,
+  };
 });
 
 app.post<{ Params: { id: string }; Body: { profileId: string } }>('/api/books/:id/restart', async (req, reply) => {

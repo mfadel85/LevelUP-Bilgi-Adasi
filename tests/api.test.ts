@@ -112,6 +112,39 @@ test('server starts against temp DATA_DIR and enforces idempotent riddle rewards
     assert.equal(feed.newStage, 2);
     assert.ok(feed.stageName.length > 0);
 
+    // Daily Pet Feeding Quest ("Büyüt Beni!") returns 4 mixed Math + Türkçe questions & awards +55 XP
+    const quest = await (await fetch(`${base}/api/pet/daily-quest/${profileId}`)).json() as {
+      alreadyDoneToday: boolean;
+      totalCount: number;
+      items: { subject: 'math' | 'turkce'; question: { prompt: string } }[];
+    };
+    assert.equal(quest.alreadyDoneToday, false);
+    assert.equal(quest.totalCount, 4);
+    assert.equal(quest.items.length, 4);
+    assert.ok(quest.items.some((i) => i.subject === 'math'));
+    assert.ok(quest.items.some((i) => i.subject === 'turkce'));
+
+    const questDone = await (await fetch(`${base}/api/pet/daily-quest/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, correctCount: 4, totalCount: 4, resolvedMistakeIds: [] }),
+    })).json() as {
+      awardedPetXp: number;
+      awardedPuan: number;
+      alreadyDoneToday: boolean;
+      state: { profile: { settings: { pet?: { lastDailyFeedQuestDate?: string; pets: { owl?: { hunger: number; happiness: number } } } } } };
+    };
+    assert.equal(questDone.alreadyDoneToday, false);
+    assert.equal(questDone.awardedPetXp, 55);
+    assert.equal(questDone.awardedPuan, 40);
+    assert.equal(questDone.state.profile.settings.pet?.pets.owl?.hunger, 100);
+    assert.equal(questDone.state.profile.settings.pet?.pets.owl?.happiness, 100);
+    assert.ok(questDone.state.profile.settings.pet?.lastDailyFeedQuestDate);
+
+    // Subsequent daily quest check reflects alreadyDoneToday
+    const questAgain = await (await fetch(`${base}/api/pet/daily-quest/${profileId}`)).json() as { alreadyDoneToday: boolean };
+    assert.equal(questAgain.alreadyDoneToday, true);
+
     // Full 49-question BILSEM exam gradual difficulty ramp
     const qEarly = await (await fetch(`${base}/api/exam/next`, {
       method: 'POST',

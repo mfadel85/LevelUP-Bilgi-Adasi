@@ -10,6 +10,7 @@ import type {
   Level,
   MasteryRow,
   PetAccessory,
+  PetDailyQuest,
   PetHabitat,
   PetSpecies,
   Prize,
@@ -173,6 +174,27 @@ export const api = {
   customizePet: (profileId: string, data: { name?: string; accessory?: PetAccessory; habitat?: PetHabitat }) =>
     req<{ state: ProfileState }>('/api/pet/customize', {
       method: 'PUT',
+      body: JSON.stringify(data ? { profileId, ...data } : { profileId }),
+    }),
+  getPetDailyQuest: (profileId: string) =>
+    req<PetDailyQuest>(`/api/pet/daily-quest/${profileId}`),
+  completePetDailyQuest: (
+    profileId: string,
+    data: { correctCount: number; totalCount: number; resolvedMistakeIds: string[] },
+  ) =>
+    req<{
+      state: ProfileState;
+      awardedPuan: number;
+      awardedPetXp: number;
+      resolvedMistakes: number;
+      evolved: boolean;
+      prevStage: number;
+      newStage: number;
+      stageName: string;
+      careStreak: number;
+      alreadyDoneToday: boolean;
+    }>('/api/pet/daily-quest/complete', {
+      method: 'POST',
       body: JSON.stringify({ profileId, ...data }),
     }),
   requestPrize: (profileId: string, prizeId: string) =>

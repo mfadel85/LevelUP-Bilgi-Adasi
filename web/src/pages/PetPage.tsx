@@ -71,6 +71,7 @@ export function PetPage() {
   const today = new Date().toISOString().slice(0, 10);
   const freeTreatUsed = petCollection?.lastFreeTreatDate === today;
   const playedToday = petCollection?.dailyPlayDate === today;
+  const feedQuestDoneToday = petCollection?.lastDailyFeedQuestDate === today;
   const careStreak = petCollection?.careStreak ?? 0;
   const pendingXp = profile.settings.pendingPetXp ?? 0;
 
@@ -233,7 +234,7 @@ export function PetPage() {
   // ---- Main Pet Sanctuary View ----
   const def = getSpeciesDef(activePet.species);
   const prog = petProgress(activePet.xp);
-  const mood = getPetMood(activePet);
+  const mood = getPetMood(activePet, petCollection, today);
   const hab = PET_HABITATS.find((h) => h.id === activePet.habitat) ?? PET_HABITATS[0];
   const stageName = def.stageNames[prog.stage - 1];
   const isSpace = hab.id === 'space';
@@ -410,6 +411,53 @@ export function PetPage() {
             </div>
           </div>
         </div>
+
+        {/* Daily "Büyüt Beni!" Feeding Quest Card */}
+        <button
+          type="button"
+          onClick={() => { playClick(); nav('/pet-quest'); }}
+          className={`kid-card w-full p-4 md:p-5 text-left transition hover:scale-[1.01] cursor-pointer flex flex-col sm:flex-row items-center justify-between gap-4 border-2 ${
+            feedQuestDoneToday
+              ? 'bg-gradient-to-r from-emerald-50 via-teal-50 to-sky-50 border-emerald-300'
+              : 'bg-gradient-to-r from-rose-100 via-amber-100 to-pink-100 border-rose-300 shadow-md'
+          }`}
+        >
+          <div className="flex items-center gap-3.5 w-full sm:w-auto">
+            <div className={`text-4xl shrink-0 ${feedQuestDoneToday ? '' : 'animate-bounce'}`}>
+              {feedQuestDoneToday ? '😋' : '🍓'}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-black text-slate-800 text-base md:text-lg">
+                  {feedQuestDoneToday
+                    ? 'Bugünkü Mama Görevi Tamam! ✓'
+                    : `Büyüt Beni! Karnım Acıktııı!`}
+                </span>
+                {!feedQuestDoneToday && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[11px] font-black">
+                    +55 XP • %100 Tokluk
+                  </span>
+                )}
+              </div>
+              <div className="text-xs md:text-sm font-bold text-slate-600 mt-0.5">
+                {feedQuestDoneToday
+                  ? 'İstersen 4 soruluk ekstra Matematik & Türkçe mamasıyla biraz daha büyütebilirsin!'
+                  : (profileState.mistakeCount ?? 0) > 0
+                    ? `Eski hatalarından ve Matematik + Türkçe sorularından oluşan 4 mini soruyla ${activePet.name} doysun ve büyüsün!`
+                    : `4 eğlenceli Matematik ve Türkçe sorusuyla ${activePet.name} için sihirli mama hazırla!`}
+              </div>
+            </div>
+          </div>
+          <span
+            className={`kid-btn px-5 py-2.5 text-sm font-black shrink-0 ${
+              feedQuestDoneToday
+                ? 'bg-emerald-500 text-white shadow-[0_3px_0_#047857]'
+                : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-[0_4px_0_#be123c]'
+            }`}
+          >
+            {feedQuestDoneToday ? '🍓 Ekstra Besle →' : '🍽️ Besle & Büyüt! →'}
+          </span>
+        </button>
 
         {/* Care Actions */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

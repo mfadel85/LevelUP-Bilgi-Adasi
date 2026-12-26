@@ -185,8 +185,18 @@ export function adoptCostFor(petCollection?: PetCollection): number {
 
 export type PetMood = 'happy' | 'excited' | 'hungry' | 'curious';
 
-export function getPetMood(pet: PetCompanion): PetMood {
+export function isPetHungryToday(collection?: PetCollection, today = new Date().toISOString().slice(0, 10)): boolean {
+  const active = getActivePet(collection);
+  if (!active || !collection) return false;
+  if ((active.hunger ?? 80) < 45) return true;
+  return collection.lastDailyFeedQuestDate !== today;
+}
+
+export function getPetMood(pet: PetCompanion, collection?: PetCollection, today?: string): PetMood {
   if ((pet.hunger ?? 80) < 38) return 'hungry';
+  if (collection && collection.lastDailyFeedQuestDate !== (today ?? new Date().toISOString().slice(0, 10)) && (pet.hunger ?? 80) < 75) {
+    return 'hungry';
+  }
   if ((pet.happiness ?? 80) >= 92) return 'excited';
   if ((pet.happiness ?? 80) >= 70) return 'happy';
   return 'curious';

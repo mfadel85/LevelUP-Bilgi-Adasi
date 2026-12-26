@@ -241,9 +241,24 @@ export interface PetCollection {
   dailyCuddleDate?: string;
   dailyCuddles?: number;
   dailyPlayDate?: string;
+  lastDailyFeedQuestDate?: string;
   careStreak?: number;
   lastCareDate?: string;
   riddleStreak?: number;
+}
+
+export interface PetQuestItem {
+  question: Question;
+  subject: 'math' | 'turkce';
+  fromMistake: boolean;
+  mistakeId?: string;
+}
+
+export interface PetDailyQuest {
+  alreadyDoneToday: boolean;
+  totalCount: number;
+  mistakeCountIncluded: number;
+  items: PetQuestItem[];
 }
 
 export interface ProfileSettings {
