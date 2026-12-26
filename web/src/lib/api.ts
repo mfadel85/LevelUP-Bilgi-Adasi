@@ -131,10 +131,19 @@ export const api = {
       method: 'DELETE',
       body: JSON.stringify({ profileId }),
     }),
-  solveRiddle: (profileId: string, riddleId: string) =>
-    req<{ state: ProfileState; alreadySolved: boolean; awardedPuan: number; awardedPetXp?: number }>('/api/riddles/solve', {
+  solveRiddle: (profileId: string, riddleId: string, streak = 1) =>
+    req<{
+      state: ProfileState;
+      alreadySolved: boolean;
+      awardedPuan: number;
+      streakBonusPuan?: number;
+      awardedPetXp?: number;
+      petEvolved?: boolean;
+      newPetStage?: number;
+      petStageName?: string;
+    }>('/api/riddles/solve', {
       method: 'POST',
-      body: JSON.stringify({ profileId, riddleId }),
+      body: JSON.stringify({ profileId, riddleId, streak }),
     }),
   adoptPet: (profileId: string, species: PetSpecies, name?: string) =>
     req<{ state: ProfileState; cost: number; alreadyOwned: boolean }>('/api/pet/adopt', {
@@ -147,7 +156,17 @@ export const api = {
       body: JSON.stringify({ profileId, species }),
     }),
   carePet: (profileId: string, action: 'free_treat' | 'feed' | 'cuddle' | 'play') =>
-    req<{ state: ProfileState; cost: number; deltaXp: number; evolved: boolean; newStage: number; message: string }>('/api/pet/care', {
+    req<{
+      state: ProfileState;
+      cost: number;
+      deltaXp: number;
+      evolved: boolean;
+      prevStage: number;
+      newStage: number;
+      stageName: string;
+      careStreak: number;
+      message: string;
+    }>('/api/pet/care', {
       method: 'POST',
       body: JSON.stringify({ profileId, action }),
     }),

@@ -18,6 +18,7 @@ import {
   PET_HABITATS,
   PET_SPECIES,
   petStageForXp,
+  touchPetCareStreak,
 } from '../../shared/pets.ts';
 import { riddleReward, RIDDLES } from '../../shared/riddles.ts';
 import { levelForXp, scoreExam, startLevel, updateMastery } from '../../shared/engine.ts';
@@ -187,22 +188,25 @@ function getProfileState(profileId: string) {
 
 function awardPetProgress(profileId: string, deltaXp: number, deltaHunger = 0, deltaHappy = 0) {
   const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(profileId) as { settings_json: string } | undefined;
-  if (!row) return { awardedPetXp: 0, evolved: false, newStage: 1 };
+  if (!row) return { awardedPetXp: 0, evolved: false, prevStage: 1, newStage: 1, stageName: '' };
   const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  const today = new Date().toISOString().slice(0, 10);
   const active = getActivePet(settings.pet);
   if (!active || !settings.pet) {
     settings.pendingPetXp = (settings.pendingPetXp ?? 0) + deltaXp;
     db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
-    return { awardedPetXp: deltaXp, evolved: false, newStage: 1 };
+    return { awardedPetXp: deltaXp, evolved: false, prevStage: 1, newStage: 1, stageName: '' };
   }
   const prevStage = petStageForXp(active.xp);
   active.xp += deltaXp;
   active.hunger = Math.max(0, Math.min(100, (active.hunger ?? 80) + deltaHunger));
   active.happiness = Math.max(0, Math.min(100, (active.happiness ?? 80) + deltaHappy));
+  touchPetCareStreak(settings.pet, today);
   settings.pet.pets[active.species] = active;
   db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
   const newStage = petStageForXp(active.xp);
-  return { awardedPetXp: deltaXp, evolved: newStage > prevStage, newStage };
+  const stageName = getSpeciesDef(active.species).stageNames[newStage - 1];
+  return { awardedPetXp: deltaXp, evolved: newStage > prevStage, prevStage, newStage, stageName };
 }
 
 // =====================================================================
@@ -581,8 +585,8 @@ app.post<{ Params: { id: string }; Body: { placeThemeSticker?: string | null; pl
   return getProfileState(req.params.id);
 });
 
-app.post<{ Body: { profileId: string; riddleId: string } }>('/api/riddles/solve', async (req, reply) => {
-  const { profileId, riddleId } = req.body ?? {};
+app.post<{ Body: { profileId: string; riddleId: string; streak?: number } }>('/api/riddles/solve', async (req, reply) => {
+  const { profileId, riddleId, streak = 1 } = req.body ?? {};
   const riddle = RIDDLES.find((r) => r.id === riddleId);
   if (!riddle) return reply.code(404).send({ error: 'Bilmece bulunamadı.' });
   const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(profileId) as { settings_json: string } | undefined;
@@ -591,31 +595,37 @@ app.post<{ Body: { profileId: string; riddleId: string } }>('/api/riddles/solve'
   const settings = JSON.parse(row.settings_json) as ProfileSettings;
   const solved = Array.isArray(settings.solvedRiddles) ? settings.solvedRiddles : [];
   if (solved.includes(riddleId)) {
-    return { state: getProfileState(profileId), alreadySolved: true, awardedPuan: 0 };
+    return { state: getProfileState(profileId), alreadySolved: true, awardedPuan: 0, awardedPetXp: 0, petEvolved: false };
   }
 
   settings.solvedRiddles = [...solved, riddleId];
-  const reward = riddleReward(riddle.age, riddle.mode);
-  const petXp = riddle.mode === 'fill' ? 14 : 10;
-  const active = getActivePet(settings.pet);
-  if (active && settings.pet) {
-    active.xp += petXp;
-    active.happiness = Math.min(100, (active.happiness ?? 80) + 6);
-    settings.pet.pets[active.species] = active;
-  } else {
-    settings.pendingPetXp = (settings.pendingPetXp ?? 0) + petXp;
-  }
+  const streakBonusPuan = streak >= 3 ? Math.min(15, (streak - 2) * 5) : 0;
+  const reward = riddleReward(riddle.age, riddle.mode) + streakBonusPuan;
+  const basePetXp = riddle.mode === 'fill' ? 16 : 10;
+  const streakPetBonus = streak >= 2 ? Math.min(12, (streak - 1) * 3) : 0;
+  const petXp = basePetXp + streakPetBonus;
+
   db.prepare('UPDATE profiles SET settings_json = ?, puan = puan + ?, xp = xp + ? WHERE id = ?').run(
     JSON.stringify(settings),
     reward,
     reward,
     profileId,
   );
+  const petRes = awardPetProgress(profileId, petXp, 8, 10);
   const fg = getFamilyGoal();
   fg.current += reward;
   setSetting(db, 'familyGoal', JSON.stringify(fg));
 
-  return { state: getProfileState(profileId), alreadySolved: false, awardedPuan: reward, awardedPetXp: petXp };
+  return {
+    state: getProfileState(profileId),
+    alreadySolved: false,
+    awardedPuan: reward,
+    streakBonusPuan,
+    awardedPetXp: petRes.awardedPetXp,
+    petEvolved: petRes.evolved,
+    newPetStage: petRes.newStage,
+    petStageName: petRes.stageName,
+  };
 });
 
 app.post<{ Body: { profileId: string; prizeId: string } }>('/api/prizes/request', async (req, reply) => {
@@ -1347,12 +1357,14 @@ app.post<{ Body: { profileId: string; action: 'free_treat' | 'feed' | 'cuddle' |
   }
 
   active.xp += deltaXp;
+  const careStreak = touchPetCareStreak(settings.pet, today);
   settings.pet.pets[active.species] = active;
   const newStage = petStageForXp(active.xp);
   const evolved = newStage > prevStage;
+  const stageName = getSpeciesDef(active.species).stageNames[newStage - 1];
 
   db.prepare('UPDATE profiles SET puan = puan - ?, settings_json = ? WHERE id = ?').run(cost, JSON.stringify(settings), profileId);
-  return { state: getProfileState(profileId), cost, deltaXp, evolved, newStage, message };
+  return { state: getProfileState(profileId), cost, deltaXp, evolved, prevStage, newStage, stageName, careStreak, message };
 });
 
 app.put<{ Body: { profileId: string; name?: string; accessory?: PetAccessory; habitat?: PetHabitat } }>('/api/pet/customize', async (req, reply) => {

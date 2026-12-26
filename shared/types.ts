@@ -241,6 +241,9 @@ export interface PetCollection {
   dailyCuddleDate?: string;
   dailyCuddles?: number;
   dailyPlayDate?: string;
+  careStreak?: number;
+  lastCareDate?: string;
+  riddleStreak?: number;
 }
 
 export interface ProfileSettings {

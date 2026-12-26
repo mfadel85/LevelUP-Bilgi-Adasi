@@ -1,10 +1,11 @@
 import confetti from 'canvas-confetti';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   adoptCostFor,
   getActivePet,
+  getPetMood,
   getSpeciesDef,
   PET_ACCESSORIES,
   PET_EXTRA_EGG_COST,
@@ -21,9 +22,23 @@ import { api } from '../lib/api.ts';
 import { playCheer, playClick, playLevelUp, playWrong } from '../lib/audio.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 
+interface FloatingBurst {
+  id: number;
+  label: string;
+  xOffset: number;
+}
+
+interface EvolutionCelebration {
+  species: PetSpecies;
+  petName: string;
+  prevStage: 1 | 2 | 3 | 4 | 5;
+  newStage: 1 | 2 | 3 | 4 | 5;
+  stageName: string;
+}
+
 export function PetPage() {
   const nav = useNavigate();
-  const { profileState, setProfileState, init } = useAppStore();
+  const { profileState, loading, setProfileState } = useAppStore();
   const profile = profileState?.profile;
 
   const [busy, setBusy] = useState(false);
@@ -32,6 +47,16 @@ export function PetPage() {
   const [error, setError] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
+  const [bursts, setBursts] = useState<FloatingBurst[]>([]);
+  const [evolutionModal, setEvolutionModal] = useState<EvolutionCelebration | null>(null);
+
+  if (loading && !profile) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-sky-50">
+        <div className="font-black text-sky-700 text-lg animate-pulse">🐾 Bilgi Dostun yükleniyor...</div>
+      </div>
+    );
+  }
 
   if (!profile || !profileState) {
     return (
@@ -46,7 +71,17 @@ export function PetPage() {
   const today = new Date().toISOString().slice(0, 10);
   const freeTreatUsed = petCollection?.lastFreeTreatDate === today;
   const playedToday = petCollection?.dailyPlayDate === today;
+  const careStreak = petCollection?.careStreak ?? 0;
   const pendingXp = profile.settings.pendingPetXp ?? 0;
+
+  function spawnBurst(label: string) {
+    const id = Date.now() + Math.random();
+    const xOffset = Math.round((Math.random() - 0.5) * 80);
+    setBursts((prev) => [...prev.slice(-4), { id, label, xOffset }]);
+    window.setTimeout(() => {
+      setBursts((prev) => prev.filter((b) => b.id !== id));
+    }, 1100);
+  }
 
   async function adopt(species: PetSpecies) {
     if (!profile || busy) return;
@@ -56,9 +91,8 @@ export function PetPage() {
     try {
       const res = await api.adoptPet(profile.id, species);
       setProfileState(res.state);
-      await init();
       playCheer();
-      confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
+      confetti({ particleCount: 75, spread: 80, origin: { y: 0.6 } });
       setBounceKey((k) => k + 1);
       setSpeech(`Yaşasın! ${getSpeciesDef(species).name} yumurtanı sahiplendin! 🎉`);
     } catch (e) {
@@ -91,13 +125,22 @@ export function PetPage() {
     try {
       const res = await api.carePet(profile.id, action);
       setProfileState(res.state);
-      await init();
       setBounceKey((k) => k + 1);
       setSpeech(res.message);
+
+      const emoji = action === 'feed' ? '🍓' : action === 'free_treat' ? '🍎' : action === 'play' ? '🎾' : '💖';
+      spawnBurst(res.deltaXp > 0 ? `${emoji} +${res.deltaXp} XP` : `${emoji} Mutlu!`);
+
       if (res.evolved) {
         playLevelUp();
-        confetti({ particleCount: 110, spread: 95, origin: { y: 0.55 } });
-        setSpeech(`🌟 EVRİM GEÇİRDİ! ${activePet.name} artık ${res.newStage}. aşamada! 🎉`);
+        confetti({ particleCount: 130, spread: 100, origin: { y: 0.5 } });
+        setEvolutionModal({
+          species: activePet.species,
+          petName: activePet.name,
+          prevStage: (res.prevStage || 1) as 1 | 2 | 3 | 4 | 5,
+          newStage: res.newStage as 1 | 2 | 3 | 4 | 5,
+          stageName: res.stageName,
+        });
       } else {
         playCheer();
         if (action === 'feed' || action === 'free_treat' || action === 'play') {
@@ -142,11 +185,11 @@ export function PetPage() {
               Sihirli Yumurtanı Seç!
             </h1>
             <p className="text-sm md:text-base font-bold text-slate-600 max-w-xl mx-auto">
-              Yumurtan seninle birlikte büyüyecek! Sınav çözerek, alışkanlıklarını tamamlayarak, kitap okuyarak ve bilmeceler çözerek ona XP kazandır ve nasıl evrimleştiğini izle!
+              Yumurtan seninle birlikte çatlayıp büyüyecek! Sınav çözerek, alışkanlıklarını tamamlayarak, kitap okuyarak ve bilmeceler çözerek ona XP kazandır!
             </p>
             {pendingXp > 0 && (
               <div className="inline-block px-4 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black">
-                🎁 Şimdiye kadar biriktirdiğin +{pendingXp} XP ilk yumurtana hemen eklenecek!
+                🎁 Biriktirdiğin +{pendingXp} XP ilk yumurtana hemen eklenecek!
               </div>
             )}
           </div>
@@ -164,7 +207,7 @@ export function PetPage() {
                 whileHover={{ y: -4 }}
                 className="kid-card p-5 bg-white flex flex-col items-center text-center gap-3"
               >
-                <PetSVG species={sp.id} stage={1} size={150} />
+                <PetSVG species={sp.id} stage={1} size={156} />
                 <div>
                   <div className="text-xl font-black text-slate-800">
                     {sp.emoji} {sp.stageNames[0]}
@@ -190,9 +233,17 @@ export function PetPage() {
   // ---- Main Pet Sanctuary View ----
   const def = getSpeciesDef(activePet.species);
   const prog = petProgress(activePet.xp);
+  const mood = getPetMood(activePet);
   const hab = PET_HABITATS.find((h) => h.id === activePet.habitat) ?? PET_HABITATS[0];
   const stageName = def.stageNames[prog.stage - 1];
   const isSpace = hab.id === 'space';
+
+  const moodBadge =
+    mood === 'hungry'
+      ? { text: '🍓 Karnı Acıktı', cls: 'bg-rose-100 text-rose-800' }
+      : mood === 'excited'
+        ? { text: '🤩 Çok Mutlu!', cls: 'bg-amber-100 text-amber-900' }
+        : { text: '😊 Neşeli', cls: 'bg-emerald-100 text-emerald-800' };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-sky-50 via-amber-50 to-pink-50 flex flex-col">
@@ -211,12 +262,12 @@ export function PetPage() {
           style={{ background: hab.bg }}
         >
           {/* Ambient decor */}
-          <div className="pointer-events-none select-none flex justify-between text-2xl opacity-70">
+          <div className="pointer-events-none select-none flex justify-between text-2xl opacity-75">
             <span>{isSpace ? '⭐ ✨' : '☁️ 🦋'}</span>
             <span>{isSpace ? '🪐 🌟' : '✨ 🌸'}</span>
           </div>
 
-          {/* Header name + stage */}
+          {/* Header name + mood + streak + stage */}
           <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
             <div className="flex items-center gap-2">
               {editingName ? (
@@ -246,54 +297,88 @@ export function PetPage() {
                   </span>
                   <button
                     onClick={() => { setNameInput(activePet.name); setEditingName(true); }}
-                    className="px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white text-xs font-black text-slate-700 cursor-pointer"
+                    className="px-2 py-0.5 rounded-lg bg-white/85 hover:bg-white text-xs font-black text-slate-700 cursor-pointer"
                     title="Adını değiştir"
                   >
                     ✏️
                   </button>
                 </>
               )}
+              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-black shadow-sm ${moodBadge.cls}`}>
+                {moodBadge.text}
+              </span>
             </div>
 
-            <span className="px-3.5 py-1 rounded-full bg-white/90 text-violet-800 font-black text-xs shadow-sm">
-              Aşama {prog.stage}/5 • {stageName}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {careStreak > 0 && (
+                <span className="px-3 py-1 rounded-full bg-orange-100 text-orange-800 font-black text-xs shadow-sm">
+                  🔥 {careStreak} Gün Seri
+                </span>
+              )}
+              <span className="px-3.5 py-1 rounded-full bg-white/95 text-violet-800 font-black text-xs shadow-sm">
+                Aşama {prog.stage}/5 • {stageName}
+              </span>
+            </div>
           </div>
 
-          {/* Speech Bubble + Interactive Pet */}
-          <div className="flex flex-col items-center py-3">
+          {/* Speech Bubble + Interactive Pet + Floating Particles */}
+          <div className="flex flex-col items-center py-3 relative">
             <div className="min-h-10 flex items-center justify-center mb-1">
-              <div className="px-4 py-1.5 rounded-2xl bg-white/95 border-2 border-amber-200 shadow-sm text-xs md:text-sm font-black text-slate-700 text-center max-w-md">
-                {speech ?? def.quotes[prog.stage % def.quotes.length]}
-              </div>
+              <motion.div
+                key={speech ?? 'default'}
+                initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                className="px-4 py-1.5 rounded-2xl bg-white/95 border-2 border-amber-200 shadow-sm text-xs md:text-sm font-black text-slate-700 text-center max-w-md"
+              >
+                {speech ?? (mood === 'hungry' ? 'Karnım biraz acıktı, bana mama verir misin? 🍓' : def.quotes[prog.stage % def.quotes.length])}
+              </motion.div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => care('cuddle')}
-              disabled={busy}
-              className="cursor-pointer focus:outline-none group"
-              title="Dostunu sevmek için tıkla!"
-            >
-              <PetSVG
-                species={activePet.species}
-                stage={prog.stage}
-                accessory={activePet.accessory}
-                size={210}
-                bounceKey={bounceKey}
-              />
-            </button>
-            <div className={`text-[11px] font-black opacity-80 -mt-2 ${isSpace ? 'text-amber-200' : 'text-slate-700'}`}>
-              Dokunarak sev! 💕
+            <div className="relative flex items-center justify-center">
+              <AnimatePresence>
+                {bursts.map((b) => (
+                  <motion.div
+                    key={b.id}
+                    initial={{ opacity: 1, y: 0, x: b.xOffset, scale: 0.8 }}
+                    animate={{ opacity: 0, y: -74, x: b.xOffset, scale: 1.15 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 1, ease: 'easeOut' }}
+                    className="pointer-events-none absolute top-6 z-20 px-3 py-1 rounded-full bg-white/95 border-2 border-pink-300 text-pink-700 font-black text-xs shadow-md"
+                  >
+                    {b.label}
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+
+              <button
+                type="button"
+                onClick={() => care('cuddle')}
+                disabled={busy}
+                className="cursor-pointer focus:outline-none active:scale-95 transition-transform"
+                title="Dostunu sevmek için dokun!"
+              >
+                <PetSVG
+                  species={activePet.species}
+                  stage={prog.stage}
+                  accessory={activePet.accessory}
+                  mood={mood}
+                  size={220}
+                  bounceKey={bounceKey}
+                />
+              </button>
+            </div>
+
+            <div className={`text-xs font-black opacity-90 -mt-1 ${isSpace ? 'text-amber-200' : 'text-slate-700'}`}>
+              Dokunarak sev ve mutlu et! 💕
             </div>
           </div>
 
           {/* Bars: XP to Evolution + Hunger + Happiness */}
-          <div className="bg-white/90 backdrop-blur-sm rounded-2xl p-4 space-y-3 shadow-sm">
+          <div className="bg-white/92 backdrop-blur-sm rounded-2xl p-4 space-y-3 shadow-sm">
             <div>
               <div className="flex justify-between text-xs font-black text-slate-700 mb-1">
                 <span>✨ Evrim İlerlemesi ({activePet.xp} XP)</span>
-                <span>{prog.isMax ? '🏆 Maksimum Efsane Aşama!' : `Sonraki aşamaya ${prog.remaining} XP`}</span>
+                <span>{prog.isMax ? '🏆 Maksimum Efsane Evrim!' : `Sonraki evrime ${prog.remaining} XP`}</span>
               </div>
               <div className="h-3.5 bg-slate-200 rounded-full overflow-hidden">
                 <div
@@ -369,30 +454,37 @@ export function PetPage() {
           >
             <span className="text-2xl">🎾</span>
             <span className="text-xs font-black">Oyun Oyna</span>
-            <span className="text-[11px] font-bold">{playedToday ? 'Eğlence!' : 'Günde 1x • +15 XP'}</span>
+            <span className="text-[11px] font-bold">{playedToday ? 'Zıp Zıp Eğlence!' : 'Günde 1x • +15 XP'}</span>
           </button>
         </div>
 
-        {/* How Pet Grows Info */}
-        <div className="kid-card p-4 bg-gradient-to-r from-violet-50 via-white to-amber-50 text-xs font-bold text-slate-600 flex flex-wrap items-center justify-center gap-3">
-          <span className="font-black text-violet-800">🚀 Dostun Nasıl Büyür?</span>
-          <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200">📝 Sınav Çöz (+15..60 XP)</span>
-          <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200">⭐ Alışkanlık Tamamla (+25 XP)</span>
-          <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200">🧩 Bilmece Çöz (+10..14 XP)</span>
-          <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200">📚 Kitap Oku (+5..30 XP)</span>
+        {/* How Pet Grows Info + Direct Action Links */}
+        <div className="kid-card p-4 bg-gradient-to-r from-violet-50 via-white to-amber-50 text-xs font-bold text-slate-700 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-black text-violet-800">🚀 Dostunu Büyüt:</span>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200">📝 Sınav (+15..60 XP)</span>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200">⭐ Alışkanlık (+25 XP)</span>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200">✍️ Bilmece (+10..28 XP)</span>
+          </div>
+          <button
+            onClick={() => { playClick(); nav('/riddles'); }}
+            className="kid-btn px-3.5 py-1.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-xs shadow-[0_3px_0_#a21caf]"
+          >
+            🧩 Bilmece Çöz &amp; Besle →
+          </button>
         </div>
 
         {/* 5-Stage Evolution Ladder */}
         <div className="kid-card p-5 space-y-3 bg-white">
-          <div className="font-black text-slate-800 text-base">🦋 Evrim Yolculuğu</div>
-          <div className="grid grid-cols-5 gap-2">
+          <div className="font-black text-slate-800 text-base">🦋 Evrim Yolculuğu (Yumurtadan Efsaneye)</div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {([1, 2, 3, 4, 5] as const).map((st) => {
               const reached = prog.stage >= st;
               const current = prog.stage === st;
               return (
                 <div
                   key={st}
-                  className={`rounded-2xl p-2 flex flex-col items-center text-center border-2 transition ${
+                  className={`rounded-2xl p-2.5 flex flex-col items-center text-center border-2 transition ${
                     current
                       ? 'bg-violet-50 border-violet-400 ring-2 ring-violet-300'
                       : reached
@@ -400,8 +492,8 @@ export function PetPage() {
                         : 'bg-slate-50 border-slate-200 opacity-55 grayscale'
                   }`}
                 >
-                  <PetSVG species={activePet.species} stage={st} size={64} animateIdle={current} />
-                  <div className="text-[10px] font-black text-slate-800 leading-tight mt-1">
+                  <PetSVG species={activePet.species} stage={st} size={68} animateIdle={current} />
+                  <div className="text-[11px] font-black text-slate-800 leading-tight mt-1">
                     {def.stageNames[st - 1]}
                   </div>
                   <div className="text-[10px] font-bold text-slate-500">{PET_STAGE_THRESHOLDS[st - 1]} XP</div>
@@ -434,7 +526,7 @@ export function PetPage() {
                   >
                     <div className="text-xl">{acc.emoji}</div>
                     <div className="text-[11px] font-black leading-tight mt-0.5">{acc.name}</div>
-                    {!unlocked && <div className="text-[9px] font-bold">Sv.{acc.minStage}</div>}
+                    {!unlocked && <div className="text-[9px] font-bold">Aşama {acc.minStage}</div>}
                   </button>
                 );
               })}
@@ -516,6 +608,40 @@ export function PetPage() {
           </div>
         </div>
       </main>
+
+      {/* Celebratory Evolution Modal */}
+      {evolutionModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="kid-card bg-gradient-to-b from-amber-50 via-white to-pink-50 max-w-md w-full p-6 text-center space-y-4 border-4 border-amber-300 shadow-2xl"
+          >
+            <div className="text-4xl">🌟🎉🌟</div>
+            <h2 className="text-2xl font-black text-violet-900">
+              {evolutionModal.newStage === 2 ? 'Yumurtan Çatlamaya Başladı!' : evolutionModal.newStage === 3 ? 'Yumurtadan Çıktı!' : 'Muhteşem Evrim!'}
+            </h2>
+            <p className="text-sm font-bold text-slate-600">
+              <strong>{evolutionModal.petName}</strong> artık <strong>{evolutionModal.stageName}</strong> (Aşama {evolutionModal.newStage}/5) oldu!
+            </p>
+            <div className="flex items-center justify-center gap-3 py-2">
+              <div className="opacity-65 scale-90">
+                <PetSVG species={evolutionModal.species} stage={evolutionModal.prevStage} size={88} animateIdle={false} />
+              </div>
+              <span className="text-2xl font-black text-amber-500">➜</span>
+              <div>
+                <PetSVG species={evolutionModal.species} stage={evolutionModal.newStage} size={136} bounceKey={1} />
+              </div>
+            </div>
+            <button
+              onClick={() => setEvolutionModal(null)}
+              className="kid-btn w-full py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-lg shadow-[0_4px_0_#047857]"
+            >
+              Harika! Devam Et 🚀
+            </button>
+          </motion.div>
+        </div>
+      )}
     </div>
   );
 }

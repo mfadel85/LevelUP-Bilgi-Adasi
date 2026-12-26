@@ -481,9 +481,12 @@ export function riddleReward(age: 7 | 10, mode: 'choice' | 'fill' = 'choice'): n
 
 export function normalizeRiddleText(raw: string): string {
   return raw
-    .toLocaleLowerCase('tr-TR')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'ı')
+    .toLowerCase()
+    .replace(/\u0307/g, '')
     .trim()
-    .replace(/[.,!?;:'"()\-–—]+/g, ' ')
+    .replace(/[.,!?;:'"()\[\]{}°%\/\\\-–—]+/g, ' ')
     .replace(/\s+/g, ' ');
 }
 
@@ -492,11 +495,24 @@ function foldTurkishAscii(s: string): string {
     .replace(/ç/g, 'c')
     .replace(/ğ/g, 'g')
     .replace(/ı/g, 'i')
-    .replace(/İ/gi, 'i')
     .replace(/ö/g, 'o')
     .replace(/ş/g, 's')
     .replace(/ü/g, 'u')
-    .replace(/â/g, 'a');
+    .replace(/â/g, 'a')
+    .replace(/î/g, 'i')
+    .replace(/û/g, 'u');
+}
+
+function stripHarmlessWrappers(s: string): string[] {
+  const variants = new Set<string>([s]);
+  const withoutPrefix = s.replace(/^(bir|cevap|cevabi|yanit|yaniti|bence|sanirim)\s+/i, '').trim();
+  if (withoutPrefix) variants.add(withoutPrefix);
+
+  for (const v of [...variants]) {
+    const noCopula = v.replace(/(dir|dır|dur|dür|tir|tır|tur|tür)$/i, '').trim();
+    if (noCopula.length >= 3) variants.add(noCopula);
+  }
+  return [...variants];
 }
 
 function levenshtein(a: string, b: string): number {
@@ -515,23 +531,74 @@ function levenshtein(a: string, b: string): number {
   return dp[n];
 }
 
-export function checkFillRiddleAnswer(riddle: Riddle, rawInput: string): { correct: boolean; close: boolean } {
+export function checkFillRiddleAnswer(
+  riddle: Riddle,
+  rawInput: string,
+): { correct: boolean; close: boolean; typoAccepted?: boolean } {
   const norm = normalizeRiddleText(rawInput);
   if (!norm) return { correct: false, close: false };
-  const folded = foldTurkishAscii(norm);
   const targets = riddle.acceptedAnswers ?? [];
+  const candidateForms = stripHarmlessWrappers(norm);
+  const leadingNumberMatch = norm.match(/^(\d+)\b/);
 
   for (const t of targets) {
     const tn = normalizeRiddleText(t);
     const tf = foldTurkishAscii(tn);
-    if (norm === tn || folded === tf) return { correct: true, close: false };
+    const tfCompact = tf.replace(/\s+/g, '');
+    const isNumericTarget = /^\d+$/.test(tn);
+
+    if (isNumericTarget && leadingNumberMatch && leadingNumberMatch[1] === tn) {
+      // Accept "15 yaşında", "9 cm", "7 ağaç" when the target number matches and no second conflicting number exists
+      const allNums = norm.match(/\d+/g) ?? [];
+      if (allNums.length === 1) return { correct: true, close: false };
+    }
+
+    for (const cand of candidateForms) {
+      const cf = foldTurkishAscii(cand);
+      const cfCompact = cf.replace(/\s+/g, '');
+      if (cand === tn || cf === tf || (tfCompact.length >= 3 && cfCompact === tfCompact)) {
+        return { correct: true, close: false };
+      }
+    }
   }
 
+  // Typo tolerance: accept 1-char typo on 6+ letter non-numeric words; coach on 4-5 letter words
   for (const t of targets) {
-    const tf = foldTurkishAscii(normalizeRiddleText(t));
-    if (tf.length >= 4 && levenshtein(folded, tf) === 1) {
-      return { correct: false, close: true };
+    const tn = normalizeRiddleText(t);
+    if (/^\d+$/.test(tn)) continue;
+    const tf = foldTurkishAscii(tn).replace(/\s+/g, '');
+    for (const cand of candidateForms) {
+      if (/^\d+$/.test(cand)) continue;
+      const cf = foldTurkishAscii(cand).replace(/\s+/g, '');
+      const dist = levenshtein(cf, tf);
+      if (tf.length >= 6 && dist === 1) {
+        return { correct: true, close: false, typoAccepted: true };
+      }
+      if (tf.length >= 4 && dist <= (tf.length >= 8 ? 2 : 1)) {
+        return { correct: false, close: true };
+      }
     }
   }
   return { correct: false, close: false };
+}
+
+/** Progressive word-aware letter skeleton for fill-in riddles (step 1: first letter, step 2: first & last letter). */
+export function buildProgressiveLetterHint(displayAnswer: string, level: 1 | 2): string {
+  const words = displayAnswer.trim().split(/\s+/).filter(Boolean);
+  const totalLetters = words.reduce((sum, w) => sum + w.length, 0);
+  const masked = words
+    .map((w) => {
+      const chars = [...w];
+      if (chars.length === 1) return chars[0].toLocaleUpperCase('tr-TR');
+      return chars
+        .map((ch, idx) => {
+          if (idx === 0) return ch.toLocaleUpperCase('tr-TR');
+          if (level === 2 && idx === chars.length - 1 && chars.length >= 4) return ch.toLocaleUpperCase('tr-TR');
+          return '_';
+        })
+        .join(' ');
+    })
+    .join('   ');
+  const wordInfo = words.length > 1 ? `${words.length} kelime, ${totalLetters} harf` : `${totalLetters} harf`;
+  return `${masked} (${wordInfo})`;
 }

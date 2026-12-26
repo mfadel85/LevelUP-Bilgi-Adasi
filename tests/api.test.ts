@@ -72,41 +72,45 @@ test('server starts against temp DATA_DIR and enforces idempotent riddle rewards
     })).json() as { awardedPuan: number };
     assert.equal(second.awardedPuan, 0);
 
-    // Fill-in riddle reward (+35 puan, +14 pending Pet XP)
+    // Fill-in riddle reward with 3x streak (+35 + 5 = 40 puan, +16 + 6 = 22 pending Pet XP)
     const fillSolve = await (await fetch(`${base}/api/riddles/solve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ profileId, riddleId: 'r10f_01' }),
-    })).json() as { awardedPuan: number; awardedPetXp?: number };
-    assert.equal(fillSolve.awardedPuan, 35);
-    assert.equal(fillSolve.awardedPetXp, 14);
+      body: JSON.stringify({ profileId, riddleId: 'r10f_01', streak: 3 }),
+    })).json() as { awardedPuan: number; streakBonusPuan?: number; awardedPetXp?: number };
+    assert.equal(fillSolve.awardedPuan, 40);
+    assert.equal(fillSolve.streakBonusPuan, 5);
+    assert.equal(fillSolve.awardedPetXp, 22);
 
-    // Adopt first pet egg for free & inherit pending XP (10 + 14 = 24)
+    // Adopt first pet egg for free & inherit pending XP (10 + 22 = 32)
     const adoptRes = await (await fetch(`${base}/api/pet/adopt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profileId, species: 'owl', name: 'Pamuk' }),
     })).json() as { cost: number; state: { profile: { settings: { pet?: { pets: { owl?: { xp: number; name: string } } } } } } };
     assert.equal(adoptRes.cost, 0);
-    assert.equal(adoptRes.state.profile.settings.pet?.pets.owl?.xp, 24);
+    assert.equal(adoptRes.state.profile.settings.pet?.pets.owl?.xp, 32);
 
-    // Free treat + paid feed crosses Stage 2 evolution (60 XP threshold: 24 + 20 + 30 = 74)
+    // Free treat + paid feed crosses Stage 2 evolution (60 XP threshold: 32 + 20 + 30 = 82)
     const treat = await (await fetch(`${base}/api/pet/care`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profileId, action: 'free_treat' }),
-    })).json() as { deltaXp: number; evolved: boolean };
+    })).json() as { deltaXp: number; evolved: boolean; careStreak: number };
     assert.equal(treat.deltaXp, 20);
     assert.equal(treat.evolved, false);
+    assert.equal(treat.careStreak, 1);
 
     const feed = await (await fetch(`${base}/api/pet/care`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profileId, action: 'feed' }),
-    })).json() as { deltaXp: number; evolved: boolean; newStage: number };
+    })).json() as { deltaXp: number; evolved: boolean; prevStage: number; newStage: number; stageName: string };
     assert.equal(feed.deltaXp, 30);
     assert.equal(feed.evolved, true);
+    assert.equal(feed.prevStage, 1);
     assert.equal(feed.newStage, 2);
+    assert.ok(feed.stageName.length > 0);
 
     // Full 49-question BILSEM exam gradual difficulty ramp
     const qEarly = await (await fetch(`${base}/api/exam/next`, {

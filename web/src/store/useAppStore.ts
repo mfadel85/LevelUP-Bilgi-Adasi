@@ -28,9 +28,11 @@ interface AppStore {
   setProfileState: (s: ProfileState) => void;
 }
 
+const ACTIVE_PROFILE_KEY = 'bo_active_profile_id';
+
 export const useAppStore = create<AppStore>((set, get) => ({
   bootstrap: null,
-  activeProfileId: null,
+  activeProfileId: typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(ACTIVE_PROFILE_KEY) : null,
   profileState: null,
   parentMode: Boolean(getParentToken()),
   muted: false,
@@ -41,15 +43,31 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
   init: async () => {
     try {
-      set({ loading: true, error: null });
+      const isInitial = !get().bootstrap;
+      if (isInitial) set({ loading: true, error: null });
+      const savedId = get().activeProfileId;
       const bootstrap = await api.bootstrap();
-      set({ bootstrap, loading: false });
+      let restoredState = get().profileState;
+      if (savedId && !restoredState && bootstrap.profiles.some((p) => p.id === savedId)) {
+        try {
+          restoredState = await api.profileState(savedId);
+        } catch {
+          sessionStorage.removeItem(ACTIVE_PROFILE_KEY);
+        }
+      }
+      set({
+        bootstrap,
+        profileState: restoredState,
+        activeProfileId: restoredState ? savedId : get().activeProfileId,
+        loading: false,
+      });
     } catch (e: any) {
       set({ error: e.message, loading: false });
     }
   },
 
   selectProfile: async (id: string) => {
+    sessionStorage.setItem(ACTIVE_PROFILE_KEY, id);
     set({ activeProfileId: id, loading: true });
     try {
       const profileState = await api.profileState(id);
@@ -66,7 +84,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set({ profileState, bootstrap });
   },
 
-  logoutProfile: () => set({ activeProfileId: null, profileState: null }),
+  logoutProfile: () => {
+    sessionStorage.removeItem(ACTIVE_PROFILE_KEY);
+    set({ activeProfileId: null, profileState: null });
+  },
 
   unlockParent: async (password: string) => {
     const { token } = await api.parentLogin(password);

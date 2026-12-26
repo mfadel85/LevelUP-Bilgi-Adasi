@@ -1,14 +1,28 @@
 import confetti from 'canvas-confetti';
 import { motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { checkFillRiddleAnswer, riddleReward, RIDDLES, type Riddle } from '../../../shared/riddles.ts';
+import { getActivePet, getPetMood, getSpeciesDef, petProgress } from '../../../shared/pets.ts';
+import {
+  buildProgressiveLetterHint,
+  checkFillRiddleAnswer,
+  riddleReward,
+  RIDDLES,
+  type Riddle,
+} from '../../../shared/riddles.ts';
+import { PetSVG } from '../components/PetSVG.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { api } from '../lib/api.ts';
-import { playAlmost, playCheer, playClick, playWrong } from '../lib/audio.ts';
+import { playAlmost, playCheer, playClick, playLevelUp, playWrong } from '../lib/audio.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 
 type RiddleTrack = '7' | '10_choice' | '10_fill';
+
+const ENCOURAGEMENTS = [
+  'Harika bir denemeydi! Biraz daha düşünüp tekrar yazabilirsin 💡',
+  'Pes etmek yok, çok yaklaşıyorsun! İstersen sıradaki ipucunu aç 🤔',
+  'Zekân çalışıyor! Kelimeyi farklı bir açıdan düşünmeyi dene 🌟',
+];
 
 function shuffleArray<T>(items: T[]): T[] {
   const arr = [...items];
@@ -35,25 +49,49 @@ function buildDeck(track: RiddleTrack, solvedSet: Set<string>, onlyUnsolved: boo
 
 export function RiddlesPage() {
   const nav = useNavigate();
-  const { profileState, setProfileState, init } = useAppStore();
+  const { profileState, loading, setProfileState } = useAppStore();
   const profile = profileState?.profile;
 
-  const initialTrack: RiddleTrack = profile && profile.grade >= 3 ? '10_fill' : '7';
-  const [track, setTrack] = useState<RiddleTrack>(initialTrack);
+  const defaultTrack: RiddleTrack = profile && profile.grade >= 3 ? '10_fill' : '7';
+  const [track, setTrack] = useState<RiddleTrack>(defaultTrack);
   const [onlyUnsolved, setOnlyUnsolved] = useState<boolean>(true);
   const [deck, setDeck] = useState<Riddle[]>(() =>
-    buildDeck(initialTrack, new Set(profile?.settings.solvedRiddles ?? []), true),
+    buildDeck(defaultTrack, new Set(profile?.settings.solvedRiddles ?? []), true),
   );
   const [index, setIndex] = useState(0);
   const [viewNonce, setViewNonce] = useState(0);
-  const [showHint, setShowHint] = useState(false);
-  const [showLetterHint, setShowLetterHint] = useState(false);
+  const [hintStep, setHintStep] = useState<0 | 1 | 2 | 3>(0);
   const [picked, setPicked] = useState<number | null>(null);
   const [textVal, setTextVal] = useState('');
   const [fillSolvedNow, setFillSolvedNow] = useState(false);
+  const [streak, setStreak] = useState(0);
+  const [wrongAttempts, setWrongAttempts] = useState(0);
+  const [shakeNonce, setShakeNonce] = useState(0);
+  const [petBounce, setPetBounce] = useState(0);
+  const [evolvedBanner, setEvolvedBanner] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [msgTone, setMsgTone] = useState<'ok' | 'close' | 'err'>('err');
   const [busy, setBusy] = useState(false);
+
+  const hydratedProfileRef = useRef<string | null>(profile?.id ?? null);
+
+  // Re-build deck cleanly once profile finishes hydrating after a hard page refresh
+  useEffect(() => {
+    if (!profile || hydratedProfileRef.current === profile.id) return;
+    hydratedProfileRef.current = profile.id;
+    const hydratedTrack: RiddleTrack = profile.grade >= 3 ? '10_fill' : '7';
+    setTrack(hydratedTrack);
+    setDeck(buildDeck(hydratedTrack, new Set(profile.settings.solvedRiddles ?? []), true));
+    setIndex(0);
+  }, [profile]);
+
+  if (loading && !profile) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-amber-50">
+        <div className="font-black text-violet-700 text-lg animate-pulse">🧩 Bilmeceler hazırlanıyor...</div>
+      </div>
+    );
+  }
 
   if (!profile || !profileState) {
     return (
@@ -66,12 +104,21 @@ export function RiddlesPage() {
   const solvedSet = new Set(profile.settings.solvedRiddles ?? []);
   const allForTrack = filterByTrack(track);
   const solvedCount = allForTrack.filter((r) => solvedSet.has(r.id)).length;
-  const reward = track === '10_fill' ? riddleReward(10, 'fill') : track === '10_choice' ? riddleReward(10, 'choice') : riddleReward(7, 'choice');
+  const reward =
+    track === '10_fill'
+      ? riddleReward(10, 'fill')
+      : track === '10_choice'
+        ? riddleReward(10, 'choice')
+        : riddleReward(7, 'choice');
 
   const safeIdx = deck.length > 0 ? Math.min(index, deck.length - 1) : 0;
   const current = deck[safeIdx] ?? null;
   const isAlreadySolved = current ? solvedSet.has(current.id) : false;
   const isFill = current?.mode === 'fill';
+
+  const activePet = getActivePet(profile.settings.pet);
+  const petProg = activePet ? petProgress(activePet.xp) : null;
+  const petDef = activePet ? getSpeciesDef(activePet.species) : null;
 
   // Dynamically shuffle A/B/C/D choices per riddle view so letters cannot be memorized
   const displayedChoices = useMemo(() => {
@@ -88,11 +135,11 @@ export function RiddlesPage() {
     : picked !== null && Boolean(displayedChoices[picked]?.isRight);
 
   function resetCardState() {
-    setShowHint(false);
-    setShowLetterHint(false);
+    setHintStep(0);
     setPicked(null);
     setTextVal('');
     setFillSolvedNow(false);
+    setWrongAttempts(0);
     setMsg(null);
     setMsgTone('err');
     setViewNonce((n) => n + 1);
@@ -127,19 +174,31 @@ export function RiddlesPage() {
     resetCardState();
   }
 
-  async function markSolvedOnServer(riddle: Riddle) {
+  async function markSolvedOnServer(riddle: Riddle, typoAccepted = false) {
+    const nextStreak = streak + 1;
+    setStreak(nextStreak);
+    setPetBounce((b) => b + 1);
     playCheer();
-    confetti({ particleCount: 55, spread: 70, origin: { y: 0.65 } });
+    confetti({ particleCount: nextStreak >= 3 ? 80 : 55, spread: 72, origin: { y: 0.65 } });
+
     if (!solvedSet.has(riddle.id)) {
       setBusy(true);
       try {
-        const res = await api.solveRiddle(profile!.id, riddle.id);
+        const res = await api.solveRiddle(profile!.id, riddle.id, nextStreak);
         setProfileState(res.state);
-        await init();
         setMsgTone('ok');
+
+        if (res.petEvolved && res.petStageName) {
+          playLevelUp();
+          confetti({ particleCount: 120, spread: 100, origin: { y: 0.5 } });
+          setEvolvedBanner(`🌟 Yaşasın! Bilgi Dostun evrim geçirdi ve "${res.petStageName}" oldu! 🎉`);
+        }
+
         if (res.awardedPuan > 0) {
-          const petBonus = res.awardedPetXp ? ` & +${res.awardedPetXp} 🐾` : '';
-          setMsg(`Harika bildin! +${res.awardedPuan} 🪙${petBonus} kazandın! 🎉`);
+          const petPart = res.awardedPetXp ? ` & +${res.awardedPetXp} 🐾 Dost XP` : '';
+          const streakPart = res.streakBonusPuan ? ` (🔥 ${nextStreak}x Seri Bonusu!)` : '';
+          const spellNote = typoAccepted && riddle.displayAnswer ? ` (Doğru yazım: ${riddle.displayAnswer})` : '';
+          setMsg(`Harika bildin!${spellNote} +${res.awardedPuan} 🪙${petPart} kazandın!${streakPart} 🎉`);
         } else {
           setMsg('Doğru bildin! (Bu bilmeceyi daha önce çözmüştün.)');
         }
@@ -159,12 +218,15 @@ export function RiddlesPage() {
 
     if (!displayedChoices[choiceIdx]?.isRight) {
       playWrong();
+      setStreak(0);
+      setWrongAttempts((w) => w + 1);
+      setShakeNonce((s) => s + 1);
       setMsgTone('err');
-      setMsg('Hımm, tam olmadı! İpucuna bakıp tekrar deneyebilirsin. 🤔');
+      setMsg(ENCOURAGEMENTS[wrongAttempts % ENCOURAGEMENTS.length]);
       return;
     }
 
-    await markSolvedOnServer(current);
+    await markSolvedOnServer(current, false);
   }
 
   async function submitFill(e: React.FormEvent) {
@@ -173,18 +235,23 @@ export function RiddlesPage() {
     const res = checkFillRiddleAnswer(current, textVal);
     if (res.correct) {
       setFillSolvedNow(true);
-      await markSolvedOnServer(current);
+      await markSolvedOnServer(current, Boolean(res.typoAccepted));
       return;
     }
     if (res.close) {
       playAlmost();
+      setShakeNonce((s) => s + 1);
       setMsgTone('close');
-      setMsg('Çok yaklaştın! Bir harfi kontrol edip tekrar dene ✍️');
+      setMsg('Çok yaklaştın! Tek bir harfi kontrol edip tekrar dene ✍️');
       return;
     }
     playWrong();
+    setStreak(0);
+    const nextWrong = wrongAttempts + 1;
+    setWrongAttempts(nextWrong);
+    setShakeNonce((s) => s + 1);
     setMsgTone('err');
-    setMsg('Tam olmadı! İpucuna veya harf yardımına bakıp tekrar dene 🤔');
+    setMsg(ENCOURAGEMENTS[(nextWrong - 1) % ENCOURAGEMENTS.length]);
   }
 
   const trackLabel =
@@ -192,15 +259,112 @@ export function RiddlesPage() {
   const trackSolvedHeader =
     track === '7' ? '7 Yaş İlerlemesi' : track === '10_fill' ? '4. Sınıf Yazmalı İlerlemesi' : '4. Sınıf Şıklı İlerlemesi';
 
-  const answerSkeleton = current?.displayAnswer
-    ? `${current.displayAnswer[0].toLocaleUpperCase('tr-TR')} ${'• '.repeat(Math.max(1, current.displayAnswer.replace(/\s+/g, '').length - 1)).trim()} (${current.displayAnswer.length} karakter)`
-    : '';
+  const maxHintStep: 1 | 2 | 3 = !isFill || !current?.displayAnswer
+    ? 1
+    : current.displayAnswer.replace(/\s+/g, '').length >= 4
+      ? 3
+      : 2;
+
+  function advanceHint() {
+    playClick();
+    setHintStep((prev) => Math.min(maxHintStep, prev + 1) as 0 | 1 | 2 | 3);
+  }
+
+  const hintButtonText =
+    hintStep === 0
+      ? `💡 İpucu Aç (1/${maxHintStep})`
+      : hintStep === 1 && maxHintStep >= 2
+        ? `🔤 İlk Harf & Harf Kutusu Aç (2/${maxHintStep})`
+        : hintStep === 2 && maxHintStep === 3
+          ? '✨ Son Harfi de Göster (3/3)'
+          : null;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-fuchsia-50 via-amber-50 to-sky-100 flex flex-col">
       <TopBar backTo="/map" title="Bilmeceler" />
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 space-y-5">
+      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 space-y-4">
+        {/* Live Pet Companion Growth Bar (Core Loop Connection) */}
+        {activePet && petProg && petDef ? (
+          <div className="kid-card p-3.5 bg-gradient-to-r from-violet-100/95 via-pink-50/95 to-amber-100/95 border-violet-300 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <button
+                onClick={() => { playClick(); nav('/pet'); }}
+                className="shrink-0 rounded-2xl bg-white/85 p-0.5 border border-white shadow-sm cursor-pointer"
+                title="Bilgi Dostum Odası"
+              >
+                <PetSVG
+                  species={activePet.species}
+                  stage={petProg.stage}
+                  accessory={activePet.accessory}
+                  mood={getPetMood(activePet)}
+                  size={60}
+                  bounceKey={petBounce}
+                />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-black text-slate-800 text-sm truncate">{activePet.name}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white text-violet-800 text-[10px] font-black">
+                    {petDef.stageNames[petProg.stage - 1]}
+                  </span>
+                  {streak >= 2 && (
+                    <span className="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-black animate-bounce">
+                      🔥 {streak}x Bilmece Serisi!
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] font-bold text-slate-600 mt-0.5">
+                  {petProg.isMax
+                    ? '🏆 Efsane evrimde! Her bilmece onu mutlu eder.'
+                    : `Her doğru bilmece dostunu besler! Evrime ${petProg.remaining} XP kaldı`}
+                </div>
+                <div className="w-full max-w-xs h-2 bg-white/85 rounded-full overflow-hidden mt-1 border border-violet-200">
+                  <div
+                    className="h-full bg-gradient-to-r from-violet-500 via-pink-500 to-amber-400 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.round(petProg.ratio * 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => { playClick(); nav('/pet'); }}
+              className="kid-btn px-3 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs shrink-0 shadow-[0_3px_0_#5b21b6]"
+            >
+              🐾 Oda
+            </button>
+          </div>
+        ) : (
+          <div className="kid-card p-3.5 bg-gradient-to-r from-amber-100 to-pink-100 border-amber-300 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs font-black text-slate-800">
+              <span className="text-2xl">🥚</span>
+              <span>Çözdüğün her bilmece yumurtanı ısıtmak için XP biriktiriyor!</span>
+            </div>
+            <button
+              onClick={() => { playClick(); nav('/pet'); }}
+              className="kid-btn px-3 py-1.5 bg-violet-600 text-white text-xs shrink-0"
+            >
+              Yumurta Seç ✨
+            </button>
+          </div>
+        )}
+
+        {evolvedBanner && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="rounded-2xl bg-gradient-to-r from-amber-200 via-yellow-100 to-pink-200 border-2 border-amber-400 p-3.5 flex items-center justify-between gap-3"
+          >
+            <span className="text-sm font-black text-violet-950">{evolvedBanner}</span>
+            <button
+              onClick={() => { setEvolvedBanner(null); nav('/pet'); }}
+              className="kid-btn px-3 py-1.5 bg-violet-600 text-white text-xs shrink-0"
+            >
+              Gör! 🦋
+            </button>
+          </motion.div>
+        )}
+
         {/* Three Age / Mode Tracks */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
@@ -249,7 +413,7 @@ export function RiddlesPage() {
               <span className="text-2xl shrink-0">✍️</span>
               <div className="min-w-0">
                 <div className="font-black text-slate-800 text-sm truncate">4. Sınıf (Yazmalı)</div>
-                <div className="text-[11px] font-bold text-slate-500">100 yeni bilmece</div>
+                <div className="text-[11px] font-bold text-slate-500">100 açık uçlu</div>
               </div>
             </div>
             <span className="px-2 py-0.5 rounded-full bg-fuchsia-100 text-fuchsia-900 font-black text-[11px] shrink-0">
@@ -284,7 +448,7 @@ export function RiddlesPage() {
           </div>
 
           {deck.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
+            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
               {deck.map((r, i) => {
                 const solved = solvedSet.has(r.id);
                 const active = i === safeIdx;
@@ -317,7 +481,7 @@ export function RiddlesPage() {
               Harikasın! {trackLabel} bölümündeki hepsini çözdün!
             </div>
             <p className="text-sm font-bold text-slate-500">
-              İstersen tüm bilmeceleri tekrar karıştırıp yeniden çözebilirsin.
+              İstersen tüm bilmeceleri tekrar karıştırıp yeniden oynayabilirsin.
             </p>
             <button
               onClick={() => toggleFilter(false)}
@@ -330,10 +494,15 @@ export function RiddlesPage() {
           <motion.div
             key={`${current.id}-${viewNonce}`}
             initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              x: shakeNonce > 0 && !isSolvedThisTurn ? [0, -7, 7, -4, 4, 0] : 0,
+            }}
+            transition={{ duration: 0.32 }}
             className="kid-card p-6 md:p-8 space-y-5 bg-white"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span
                 className={`px-3 py-1 rounded-full text-xs font-black ${
                   track === '10_fill'
@@ -346,7 +515,7 @@ export function RiddlesPage() {
                 {trackLabel} • Sıra {safeIdx + 1} / {deck.length}
               </span>
               <span className="px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-800">
-                {isAlreadySolved ? '✓ Çözüldü' : `+${reward} 🪙`}
+                {isAlreadySolved ? '✓ Çözüldü' : `+${reward} 🪙 • +${isFill ? 16 : 10} 🐾`}
               </span>
             </div>
 
@@ -359,34 +528,32 @@ export function RiddlesPage() {
               </p>
             </div>
 
-            {/* Hint Controls */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {showHint ? (
+            {/* Progressive Hint System */}
+            <div className="space-y-2 text-center">
+              {hintStep >= 1 && (
                 <div className="inline-block rounded-2xl bg-amber-50 border-2 border-amber-200 px-4 py-2 text-sm font-bold text-amber-900">
                   💡 İpucu: {current.hint}
                 </div>
-              ) : (
-                <button
-                  onClick={() => { playClick(); setShowHint(true); }}
-                  className="kid-btn px-4 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs"
-                >
-                  💡 İpucu Göster
-                </button>
               )}
 
-              {isFill && answerSkeleton && (
-                showLetterHint ? (
-                  <div className="inline-block rounded-2xl bg-sky-50 border-2 border-sky-200 px-4 py-2 text-sm font-black text-sky-900">
-                    🔤 İlk Harf: {answerSkeleton}
+              {isFill && current.displayAnswer && hintStep >= 2 && (
+                <div>
+                  <div className="inline-block rounded-2xl bg-sky-50 border-2 border-sky-200 px-4 py-2 text-sm font-black tracking-wide text-sky-900 font-mono">
+                    🔤 {buildProgressiveLetterHint(current.displayAnswer, hintStep >= 3 ? 2 : 1)}
                   </div>
-                ) : (
+                </div>
+              )}
+
+              {!isSolvedThisTurn && hintButtonText && (
+                <div>
                   <button
-                    onClick={() => { playClick(); setShowLetterHint(true); }}
-                    className="kid-btn px-4 py-1.5 bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs"
+                    type="button"
+                    onClick={advanceHint}
+                    className="kid-btn px-4 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs"
                   >
-                    🔤 Harf Yardımı
+                    {hintButtonText}
                   </button>
-                )
+                </div>
               )}
             </div>
 
@@ -469,9 +636,13 @@ export function RiddlesPage() {
               <button
                 disabled={safeIdx >= deck.length - 1}
                 onClick={() => goTo(safeIdx + 1)}
-                className="kid-btn px-5 py-2 bg-sky-500 hover:bg-sky-600 text-white text-sm shadow-[0_4px_0_#0369a1] disabled:opacity-40"
+                className={`kid-btn px-5 py-2 text-white text-sm ${
+                  isSolvedThisTurn
+                    ? 'bg-emerald-500 hover:bg-emerald-600 shadow-[0_4px_0_#047857]'
+                    : 'bg-sky-500 hover:bg-sky-600 shadow-[0_4px_0_#0369a1]'
+                } disabled:opacity-40`}
               >
-                Sonraki →
+                {isSolvedThisTurn ? 'Sıradaki Bilmece →' : 'Atla / Sonraki →'}
               </button>
             </div>
           </motion.div>

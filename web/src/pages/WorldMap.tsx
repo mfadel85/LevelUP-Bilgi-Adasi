@@ -2,7 +2,7 @@ import confetti from 'canvas-confetti';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getActivePet, getSpeciesDef, petProgress } from '../../../shared/pets.ts';
+import { getActivePet, getPetMood, getSpeciesDef, petProgress } from '../../../shared/pets.ts';
 import { karmaId, subjectsForGrade } from '../../../shared/skills.ts';
 import { getStickerTheme, STICKERS } from '../../../shared/stickers.ts';
 import { Mascot } from '../components/Mascot.tsx';
@@ -52,7 +52,6 @@ export function WorldMap() {
     try {
       const res = await api.carePet(profile.id, 'cuddle');
       setProfileState(res.state);
-      await init();
       setPetBounce((b) => b + 1);
       playCheer();
       setPetBubble(res.message);
@@ -162,6 +161,7 @@ export function WorldMap() {
                   species={activePet.species}
                   stage={petProg.stage}
                   accessory={activePet.accessory}
+                  mood={getPetMood(activePet)}
                   size={84}
                   bounceKey={petBounce}
                 />

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkFillRiddleAnswer, RIDDLES, riddleReward } from '../shared/riddles.ts';
+import { buildProgressiveLetterHint, checkFillRiddleAnswer, RIDDLES, riddleReward } from '../shared/riddles.ts';
 
 const MYSTERY_EMOJIS = new Set(['🤔', '🧩', '❓', '🧠', '🔍', '💭', '🎯', '✨', '🌀', '🎲', '✍️']);
 
@@ -53,12 +53,34 @@ test('extra 4th-grade riddles use non-revealing icons and balanced answers', () 
   }
 });
 
-test('fill-in riddles validate Turkish diacritics, typos, and rewards', () => {
-  const sample = RIDDLES.find((r) => r.id === 'r10f_02')!; // Soğan
-  assert.equal(checkFillRiddleAnswer(sample, 'SOĞAN').correct, true);
-  assert.equal(checkFillRiddleAnswer(sample, 'sogan').correct, true);
-  assert.equal(checkFillRiddleAnswer(sample, 'sogam').close, true);
-  assert.equal(checkFillRiddleAnswer(sample, 'elma').correct, false);
+test('fill-in riddles validate Turkish diacritics, wrappers, typos, and progressive hints', () => {
+  const sogan = RIDDLES.find((r) => r.id === 'r10f_02')!; // Soğan (5 chars)
+  assert.equal(checkFillRiddleAnswer(sogan, 'SOĞAN').correct, true);
+  assert.equal(checkFillRiddleAnswer(sogan, 'sogan').correct, true);
+  assert.equal(checkFillRiddleAnswer(sogan, 'Bir soğandır!').correct, true);
+  assert.equal(checkFillRiddleAnswer(sogan, 'sogam').close, true);
+  assert.equal(checkFillRiddleAnswer(sogan, 'elma').correct, false);
+
+  const kaplumbaga = RIDDLES.find((r) => r.id === 'r10f_08')!; // Kaplumbağa (10 chars -> 1-char typo forgiven)
+  const typoRes = checkFillRiddleAnswer(kaplumbaga, 'kaplumbga');
+  assert.equal(typoRes.correct, true);
+  assert.equal(typoRes.typoAccepted, true);
+
+  const istanbul = RIDDLES.find((r) => r.id === 'r10f_76')!; // İstanbul (ICU combining dot edge case)
+  assert.equal(checkFillRiddleAnswer(istanbul, 'İSTANBUL').correct, true);
+  assert.equal(checkFillRiddleAnswer(istanbul, 'i\u0307stanbul').correct, true);
+
+  const denizFeneri = RIDDLES.find((r) => r.id === 'r10f_18')!; // Deniz feneri (compound space tolerance)
+  assert.equal(checkFillRiddleAnswer(denizFeneri, 'denizfeneri').correct, true);
+
+  const agePuzzle = RIDDLES.find((r) => r.id === 'r10f_30')!; // 15
+  assert.equal(checkFillRiddleAnswer(agePuzzle, '15 yaşında').correct, true);
+  assert.equal(checkFillRiddleAnswer(agePuzzle, '16 yaşında').correct, false);
+
+  const hint1 = buildProgressiveLetterHint('Kum saati', 1);
+  const hint2 = buildProgressiveLetterHint('Kum saati', 2);
+  assert.ok(hint1.startsWith('K _ _   S _ _ _ _'));
+  assert.ok(hint2.includes('S _ _ _ İ'));
 
   assert.equal(riddleReward(7, 'choice'), 15);
   assert.equal(riddleReward(10, 'choice'), 25);

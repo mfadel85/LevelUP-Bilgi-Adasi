@@ -183,6 +183,27 @@ export function adoptCostFor(petCollection?: PetCollection): number {
   return ownedCount === 0 ? 0 : PET_EXTRA_EGG_COST;
 }
 
+export type PetMood = 'happy' | 'excited' | 'hungry' | 'curious';
+
+export function getPetMood(pet: PetCompanion): PetMood {
+  if ((pet.hunger ?? 80) < 38) return 'hungry';
+  if ((pet.happiness ?? 80) >= 92) return 'excited';
+  if ((pet.happiness ?? 80) >= 70) return 'happy';
+  return 'curious';
+}
+
+export function touchPetCareStreak(collection: PetCollection, today: string): number {
+  const prevDate = collection.lastCareDate;
+  if (prevDate === today) {
+    return Math.max(1, collection.careStreak ?? 1);
+  }
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const nextStreak = prevDate === yesterday ? (collection.careStreak ?? 0) + 1 : 1;
+  collection.lastCareDate = today;
+  collection.careStreak = nextStreak;
+  return nextStreak;
+}
+
 export function getActivePet(petCollection?: PetCollection): PetCompanion | null {
   if (!petCollection) return null;
   return petCollection.pets?.[petCollection.activeSpecies] ?? Object.values(petCollection.pets ?? {})[0] ?? null;
