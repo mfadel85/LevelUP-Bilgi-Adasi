@@ -1303,6 +1303,45 @@ app.post<{ Body: { profileId: string; species: PetSpecies } }>('/api/pet/select'
   return { state: getProfileState(profileId) };
 });
 
+app.post<{ Body: { profileId: string; species: PetSpecies } }>('/api/pet/swap-species', async (req, reply) => {
+  const { profileId, species } = req.body ?? {};
+  if (!PET_SPECIES.some((s) => s.id === species)) {
+    return reply.code(400).send({ error: 'Geçersiz evcil dost türü.' });
+  }
+  const row = db.prepare('SELECT settings_json FROM profiles WHERE id = ?').get(profileId) as { settings_json: string } | undefined;
+  if (!row) return reply.code(404).send({ error: 'Profil bulunamadı.' });
+  const settings = JSON.parse(row.settings_json) as ProfileSettings;
+  if (!settings.pet) {
+    return reply.code(400).send({ error: 'Önce bir yumurta seçmelisin!' });
+  }
+
+  // If already owned, simply switch to it
+  if (settings.pet.pets[species]) {
+    settings.pet.activeSpecies = species;
+    db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
+    return { state: getProfileState(profileId), swapped: false };
+  }
+
+  const oldSpecies = settings.pet.activeSpecies;
+  const oldPet = settings.pet.pets[oldSpecies] ?? Object.values(settings.pet.pets)[0];
+  if (!oldPet) {
+    return reply.code(400).send({ error: 'Değiştirilecek yumurta bulunamadı.' });
+  }
+  const oldDef = getSpeciesDef(oldPet.species);
+  const newDef = getSpeciesDef(species);
+  const nextName = oldPet.name === oldDef.name ? newDef.name : oldPet.name;
+
+  delete settings.pet.pets[oldPet.species];
+  settings.pet.pets[species] = {
+    ...oldPet,
+    species,
+    name: nextName,
+  };
+  settings.pet.activeSpecies = species;
+  db.prepare('UPDATE profiles SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), profileId);
+  return { state: getProfileState(profileId), swapped: true };
+});
+
 app.post<{ Body: { profileId: string; action: 'free_treat' | 'feed' | 'cuddle' | 'play' } }>('/api/pet/care', async (req, reply) => {
   const { profileId, action } = req.body ?? {};
   const row = db.prepare('SELECT puan, settings_json FROM profiles WHERE id = ?').get(profileId) as { puan: number; settings_json: string } | undefined;

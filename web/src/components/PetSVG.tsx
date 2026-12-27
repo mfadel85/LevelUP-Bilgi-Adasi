@@ -160,6 +160,15 @@ export function PetSVG({
           <circle cx="102" cy="80" r="7.5" />
         </g>
       )}
+      {species === 'capybara' && (
+        <g>
+          {/* Warm tangerine emblem + cozy stripe on Capybara egg */}
+          <path d="M62,135 Q82,126 100,135 Q118,144 138,135" fill="none" stroke="#92400e" strokeWidth="6" strokeLinecap="round" opacity="0.32" />
+          <circle cx="100" cy="82" r="14" fill="#fb923c" stroke={outline} strokeWidth="2.4" />
+          <ellipse cx="95" cy="77" rx="3.2" ry="5" transform="rotate(-25 95 77)" fill="#ffedd5" opacity="0.7" />
+          <path d="M100,68 Q106,61 112,66 Q106,71 100,68 Z" fill="#22c55e" stroke={outline} strokeWidth="1.8" strokeLinejoin="round" />
+        </g>
+      )}
 
       {/* Stage 2 Glowing Cracks & Animated Peeking Eyes */}
       {cracked && (
@@ -293,6 +302,20 @@ export function PetSVG({
           </g>
         )}
 
+        {species === 'capybara' && (
+          <g>
+            {isMythic && (
+              <g stroke={outline} strokeWidth="2.5">
+                {/* Tiny golden leaf spirit aura for Mandalina Kralı */}
+                <path d="M54,124 C22,110 22,146 56,146 Z" fill="#86efac" />
+                <path d="M146,124 C178,110 178,146 144,146 Z" fill="#86efac" />
+              </g>
+            )}
+            {/* Cute stubby capybara bottom puff */}
+            <circle cx="136" cy="148" r={isHatchling ? 7 : 8.5} fill={def.secondary} stroke={outline} strokeWidth="2.6" />
+          </g>
+        )}
+
         {/* Ears / Horns (scaled by stage) */}
         {species === 'owl' && (
           <g fill={isMythic ? def.accent : def.secondary} stroke={outline} strokeWidth="3.4" strokeLinejoin="round">
@@ -352,6 +375,15 @@ export function PetSVG({
             />
           </g>
         )}
+        {species === 'capybara' && (
+          <g stroke={outline} strokeWidth="3.2">
+            {/* Iconic small rounded capybara ears */}
+            <ellipse cx="66" cy={isHatchling ? 68 : 62} rx="11" ry="12" transform={`rotate(-20 66 ${isHatchling ? 68 : 62})`} fill={def.secondary} />
+            <ellipse cx="66" cy={isHatchling ? 69 : 63} rx="6" ry="7" transform={`rotate(-20 66 ${isHatchling ? 69 : 63})`} fill="#e9c8a6" stroke="none" />
+            <ellipse cx="134" cy={isHatchling ? 68 : 62} rx="11" ry="12" transform={`rotate(20 134 ${isHatchling ? 68 : 62})`} fill={def.secondary} />
+            <ellipse cx="134" cy={isHatchling ? 69 : 63} rx="6" ry="7" transform={`rotate(20 134 ${isHatchling ? 69 : 63})`} fill="#e9c8a6" stroke="none" />
+          </g>
+        )}
 
         {/* Main body */}
         <ellipse cx="100" cy={bodyY} rx={bodyRx} ry={bodyRy} fill={`url(#${gradId})`} stroke={outline} strokeWidth="4" />
@@ -386,15 +418,44 @@ export function PetSVG({
           <path d="M95,53 Q100,40 106,52 Q112,43 111,55" fill="none" stroke={outline} strokeWidth="3.2" strokeLinecap="round" />
         )}
 
-        {/* Stage 5 Mythic Forehead Star Gem */}
-        {isMythic && (
+        {/* Stage 5 Mythic Forehead Star Gem (or Capybara Signature Yuzu/Tangerine!) */}
+        {species === 'capybara' ? (
+          <g transform={`translate(100, ${headY - headR + (isHatchling ? 1 : -1)})`}>
+            {isMythic && <circle cx="0" cy="-2" r="18" fill="#fef08a" opacity="0.55" />}
+            <circle
+              cx="0"
+              cy="0"
+              r={isHatchling ? 10 : isCompanion ? 12.5 : 14.5}
+              fill={isMythic ? '#facc15' : '#fb923c'}
+              stroke={outline}
+              strokeWidth="2.8"
+            />
+            <ellipse cx="-4" cy="-4" rx="2.6" ry="4.2" transform="rotate(-28 -4 -4)" fill="#fff7ed" opacity="0.72" />
+            <path
+              d="M0,-12 Q7,-20 14,-14 Q7,-9 0,-12 Z"
+              fill="#22c55e"
+              stroke={outline}
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            {isMythic && (
+              <path
+                d="M0,-12 Q-6,-20 -12,-14 Q-6,-9 0,-12 Z"
+                fill="#4ade80"
+                stroke={outline}
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+            )}
+          </g>
+        ) : isMythic ? (
           <polygon
             points="100,56 103,63 110,65 103,68 100,75 97,68 90,65 97,63"
             fill="#fef08a"
             stroke={outline}
             strokeWidth="1.8"
           />
-        )}
+        ) : null}
 
         {/* Species face masks */}
         {species === 'owl' && (
@@ -405,6 +466,9 @@ export function PetSVG({
         )}
         {species === 'fox' && (
           <path d={`M63,${headY + 4} Q80,${headY + 18} 100,${headY + 18} Q120,${headY + 18} 137,${headY + 4} Q132,${headY + 34} 100,${headY + 34} Q68,${headY + 34} 63,${headY + 4} Z`} fill={def.belly} />
+        )}
+        {species === 'capybara' && (
+          <ellipse cx="100" cy={headY + 11} rx="22" ry="14" fill="#8c5832" stroke={outline} strokeWidth="2.2" opacity="0.92" />
         )}
 
         {/* Expressive Animated Eyes (Joy ^ ^ / Blink / Hungry / Sparkly Default) */}

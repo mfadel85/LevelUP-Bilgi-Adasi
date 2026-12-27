@@ -92,6 +92,24 @@ export const PET_SPECIES: PetSpeciesDef[] = [
       'En tatlı çalışma arkadaşı sensin!',
     ],
   },
+  {
+    id: 'capybara',
+    name: 'Kapibara',
+    emoji: '🍊',
+    tagline: 'Sakin, tatlı ve başında mandalina taşımayı çok sever!',
+    primary: '#b47b4e',
+    secondary: '#7c4d2b',
+    belly: '#fef3c7',
+    accent: '#fb923c',
+    eggPattern: '#fdba74',
+    stageNames: ['Kapibara Yumurtası', 'Çatlayan Yumurta', 'Minik Kapibara', 'Huzurlu Dost', 'Mandalina Kralı'],
+    quotes: [
+      'Mandalina dengede, kafam rahat! Haydi öğrenelim 🍊',
+      'Acele etme, birlikte sakince çözeriz ✨',
+      'Seninle arkadaş olmak çok huzurlu!',
+      'Her doğru cevap mandalinamı biraz daha parlatıyor 🌟',
+    ],
+  },
 ];
 
 export const PET_ACCESSORIES: { id: PetAccessory; name: string; emoji: string; minStage: number }[] = [

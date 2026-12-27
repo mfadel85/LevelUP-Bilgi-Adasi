@@ -119,6 +119,26 @@ export function PetPage() {
     }
   }
 
+  async function swapEgg(species: PetSpecies) {
+    if (!profile || busy) return;
+    playClick();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.swapPetSpecies(profile.id, species);
+      setProfileState(res.state);
+      playCheer();
+      confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 } });
+      setBounceKey((k) => k + 1);
+      setSpeech(`Yumurtan tüm XP'siyle ${getSpeciesDef(species).name} olarak güncellendi! 🎉`);
+    } catch (e) {
+      playWrong();
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function care(action: 'free_treat' | 'feed' | 'cuddle' | 'play') {
     if (!profile || busy || !activePet) return;
     setBusy(true);
@@ -604,7 +624,34 @@ export function PetPage() {
           </div>
         </div>
 
-        {/* All 4 Eggs Collection */}
+        {/* Featured Capybara Egg Swap Banner */}
+        {activePet.species !== 'capybara' && !petCollection?.pets?.capybara && (
+          <div className="kid-card p-4 bg-gradient-to-r from-amber-100 via-orange-50 to-lime-100 border-2 border-orange-300 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              <div className="shrink-0 bg-white/85 rounded-2xl p-1 border border-orange-200 shadow-sm">
+                <PetSVG species="capybara" stage={prog.stage} size={64} animateIdle />
+              </div>
+              <div>
+                <div className="font-black text-slate-800 text-sm md:text-base flex items-center gap-1.5">
+                  <span>🍊 Yeni Yumurta: Kapibara!</span>
+                  <span className="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-black">YENİ</span>
+                </div>
+                <div className="text-xs font-bold text-slate-600">
+                  Mevcut XP ve aşaman korunarak yumurtanı ücretsiz <strong>Kapibara</strong> yapabilirsin!
+                </div>
+              </div>
+            </div>
+            <button
+              disabled={busy}
+              onClick={() => swapEgg('capybara')}
+              className="kid-btn px-4 py-2.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-black shadow-[0_3px_0_#c2410c] shrink-0"
+            >
+              🍊 Yumurtamı Kapibara Yap!
+            </button>
+          </div>
+        )}
+
+        {/* All Eggs Collection */}
         <div className="kid-card p-5 bg-white space-y-3">
           <div className="flex items-center justify-between">
             <div className="font-black text-slate-800 text-base">🥚 Yumurta Koleksiyonum</div>
@@ -612,7 +659,7 @@ export function PetPage() {
               {Object.keys(petCollection?.pets ?? {}).length} / {PET_SPECIES.length} dost
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
             {PET_SPECIES.map((sp) => {
               const owned = petCollection?.pets?.[sp.id];
               const isCurrent = activePet.species === sp.id;
@@ -629,7 +676,7 @@ export function PetPage() {
                         : 'bg-slate-50 border-slate-200'
                   }`}
                 >
-                  <PetSVG species={sp.id} stage={spStage} size={84} animateIdle={isCurrent} />
+                  <PetSVG species={sp.id} stage={spStage} size={78} animateIdle={isCurrent} />
                   <div className="text-xs font-black text-slate-800">{owned ? owned.name : sp.name}</div>
                   {owned ? (
                     <button
@@ -642,13 +689,23 @@ export function PetPage() {
                       {isCurrent ? '✓ Yanında' : `Seç (Sv.${spStage})`}
                     </button>
                   ) : (
-                    <button
-                      disabled={busy || profile.puan < cost}
-                      onClick={() => adopt(sp.id)}
-                      className="kid-btn w-full py-1.5 bg-violet-600 disabled:opacity-45 text-white text-xs"
-                    >
-                      Sahiplen ({cost} 🪙)
-                    </button>
+                    <div className="w-full space-y-1.5">
+                      <button
+                        disabled={busy || profile.puan < cost}
+                        onClick={() => adopt(sp.id)}
+                        className="kid-btn w-full py-1.5 bg-violet-600 disabled:opacity-45 text-white text-[11px]"
+                      >
+                        Sahiplen ({cost} 🪙)
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => swapEgg(sp.id)}
+                        className="kid-btn w-full py-1 bg-orange-100 hover:bg-orange-200 text-orange-900 border border-orange-300 text-[10px]"
+                        title="Mevcut yumurtanı XP korunarak bu türle değiştir"
+                      >
+                        🔄 Bununla Değiştir
+                      </button>
+                    </div>
                   )}
                 </div>
               );

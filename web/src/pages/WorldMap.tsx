@@ -235,7 +235,7 @@ export function WorldMap() {
                   Sihirli Yumurtanı Seç! (Bilgi Dostum)
                 </div>
                 <div className="text-xs font-bold text-slate-600">
-                  Baykuş, Tilki, Ejderha veya Tavşan yumurtanı seç — seninle birlikte büyüyüp evrimleşsin!
+                  Baykuş, Tilki, Ejderha, Tavşan veya Kapibara yumurtanı seç — seninle birlikte büyüyüp evrimleşsin!
                 </div>
               </div>
             </div>

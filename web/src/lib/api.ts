@@ -156,6 +156,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ profileId, species }),
     }),
+  swapPetSpecies: (profileId: string, species: PetSpecies) =>
+    req<{ state: ProfileState; swapped: boolean }>('/api/pet/swap-species', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, species }),
+    }),
   carePet: (profileId: string, action: 'free_treat' | 'feed' | 'cuddle' | 'play') =>
     req<{
       state: ProfileState;

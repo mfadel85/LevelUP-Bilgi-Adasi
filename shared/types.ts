@@ -220,7 +220,7 @@ export interface FamilyGoal {
   current: number;
 }
 
-export type PetSpecies = 'owl' | 'fox' | 'dragon' | 'bunny';
+export type PetSpecies = 'owl' | 'fox' | 'dragon' | 'bunny' | 'capybara';
 export type PetAccessory = 'none' | 'ribbon' | 'glasses' | 'scarf' | 'backpack' | 'crown';
 export type PetHabitat = 'forest' | 'space' | 'rainbow' | 'candy';
 

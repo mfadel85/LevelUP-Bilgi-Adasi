@@ -145,6 +145,19 @@ test('server starts against temp DATA_DIR and enforces idempotent riddle rewards
     const questAgain = await (await fetch(`${base}/api/pet/daily-quest/${profileId}`)).json() as { alreadyDoneToday: boolean };
     assert.equal(questAgain.alreadyDoneToday, true);
 
+    // Swap active egg to Capybara while preserving accumulated XP (82 + 55 = 137)
+    const swapRes = await (await fetch(`${base}/api/pet/swap-species`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId, species: 'capybara' }),
+    })).json() as {
+      swapped: boolean;
+      state: { profile: { settings: { pet?: { activeSpecies: string; pets: { capybara?: { xp: number } } } } } };
+    };
+    assert.equal(swapRes.swapped, true);
+    assert.equal(swapRes.state.profile.settings.pet?.activeSpecies, 'capybara');
+    assert.equal(swapRes.state.profile.settings.pet?.pets.capybara?.xp, 137);
+
     // Full 49-question BILSEM exam gradual difficulty ramp
     const qEarly = await (await fetch(`${base}/api/exam/next`, {
       method: 'POST',
