@@ -1,0 +1,20 @@
+# PatiBilge
+
+> 6–10 yaş arası (1.–4. sınıf) çocuklar için reklamsız, KVKK uyumlu ve oyunlaştırılmış öğrenme, kitap okuma ve günlük alışkanlık platformu.
+
+## Kimler İçin?
+- İlkokul öğrencileri (6–10 yaş) ve çocuklarına güvenli, reklamsız ekran süresi sunmak isteyen ebeveynler.
+
+## Öne Çıkan Özellikler
+- **Evrimleşen Evcil Dost (Bilgi Dostu):** Çocuklar Kapibara, Bilge Baykuş, Yıldız Tilkisi, Bulut Ejderi veya Ay Tavşanı yumurtasını seçer; ders çalışarak, bilmece çözerek ve günlük alışkanlıklarını tamamlayarak 5 aşamada büyütür.
+- **Günlük "Büyüt Beni!" Görevi:** Her gün Matematik ve Türkçe sorularından (varsa eski hatalardan) oluşan 4 soruluk mini besleme görevi.
+- **Sınıf Bazlı Dersler:** Matematik (toplama, çıkarma, çarpma, bölme, kesirler, geometri), Türkçe (okuma, cümle bilgisi, eş ve zıt anlamlılar), Fen Bilimleri ve mantık/görsel dikkat egzersizleri.
+- **245+ Bilmece:** Çoktan seçmeli ve yazmalı (yazım hatası toleranslı Türkçe değerlendirmeli) bilmeceler ve aşamalı ipucu sistemi.
+- **İki Ayrı Ödül Ekonomisi:** Sınavlardan **Altın (`🪙`)**, günlük alışkanlıklardan **Yıldız (`⭐`)** kazanılır; ebeveynler kendi aile ödüllerini tanımlar.
+- **Kitap Okuma Takibi:** Okunan her sayfa ve bitirilen her kitap ödüllendirilir.
+- **Güvenlik & KVKK:** Sıfır üçüncü parti reklam, veri satışı yok, dış sohbet yok, tam ebeveyn kontrolü.
+
+## Bağlantılar
+- [Ana Sayfa](https://patibilge.com/)
+- [Ücretsiz ve Kayıtsız Dene](https://patibilge.com/deneme)
+- [KVKK Aydınlatma Metni ve Çocuk Gizliliği](https://patibilge.com/kvkk)

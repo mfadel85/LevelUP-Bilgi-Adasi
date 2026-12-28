@@ -12,6 +12,7 @@ import type {
   PetAccessory,
   PetDailyQuest,
   PetHabitat,
+  PetQuestItem,
   PetSpecies,
   Prize,
   Profile,
@@ -83,6 +84,19 @@ async function req<T>(url: string, init: RequestInit = {}, auth = false): Promis
 }
 
 export const api = {
+  getTrialPack: (grade: 1 | 4) =>
+    req<{
+      grade: 1 | 4;
+      items: PetQuestItem[];
+      bonusRiddle: {
+        id: string;
+        prompt: string;
+        choices: string[];
+        answer: number;
+        hint?: string;
+        explanation?: string;
+      } | null;
+    }>(`/api/public/trial-pack?grade=${grade}`),
   bootstrap: () => req<BootstrapData>('/api/bootstrap'),
   profileState: (id: string) => req<ProfileState>(`/api/profiles/${id}`),
   verifyKidPin: (id: string, pin: string[]) =>

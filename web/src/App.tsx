@@ -8,6 +8,7 @@ import { AvatarShopPage } from './pages/AvatarShopPage.tsx';
 import { BadgesPage } from './pages/BadgesPage.tsx';
 import { BooksPage } from './pages/BooksPage.tsx';
 import { ExamPage } from './pages/ExamPage.tsx';
+import { GuestTrialPage } from './pages/GuestTrialPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { IslandPage } from './pages/IslandPage.tsx';
 import { KvkkPage } from './pages/KvkkPage.tsx';
@@ -70,6 +71,8 @@ export function App() {
         <Route path="/parent" element={<ParentPage />} />
         <Route path="/kvkk" element={<KvkkPage />} />
         <Route path="/gizlilik" element={<Navigate to="/kvkk" replace />} />
+        <Route path="/deneme" element={<GuestTrialPage />} />
+        <Route path="/ucretsiz-dene" element={<Navigate to="/deneme" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </HashRouter>

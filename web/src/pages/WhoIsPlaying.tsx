@@ -209,6 +209,14 @@ export function WhoIsPlaying() {
         <span>•</span>
         <button
           type="button"
+          onClick={() => { playClick(); nav('/deneme'); }}
+          className="text-violet-700 hover:text-violet-900 font-black underline cursor-pointer"
+        >
+          🥚 Kayıtsız Dene (Ücretsiz)
+        </button>
+        <span>•</span>
+        <button
+          type="button"
           onClick={() => { playClick(); nav('/kvkk'); }}
           className="text-sky-700 hover:text-sky-900 underline cursor-pointer"
         >

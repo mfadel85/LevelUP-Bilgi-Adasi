@@ -158,6 +158,18 @@ test('server starts against temp DATA_DIR and enforces idempotent riddle rewards
     assert.equal(swapRes.state.profile.settings.pet?.activeSpecies, 'capybara');
     assert.equal(swapRes.state.profile.settings.pet?.pets.capybara?.xp, 137);
 
+    // Public read-only guest trial pack (no auth, zero DB writes)
+    const trialRes = await (await fetch(`${base}/api/public/trial-pack?grade=4`)).json() as {
+      grade: number;
+      items: { subject: 'math' | 'turkce'; question: { prompt: string } }[];
+      bonusRiddle: { prompt: string } | null;
+    };
+    assert.equal(trialRes.grade, 4);
+    assert.equal(trialRes.items.length, 4);
+    assert.ok(trialRes.items.some((i) => i.subject === 'math'));
+    assert.ok(trialRes.items.some((i) => i.subject === 'turkce'));
+    assert.ok(trialRes.bonusRiddle?.prompt);
+
     // Full 49-question BILSEM exam gradual difficulty ramp
     const qEarly = await (await fetch(`${base}/api/exam/next`, {
       method: 'POST',

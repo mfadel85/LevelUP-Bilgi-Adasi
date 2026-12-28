@@ -237,6 +237,85 @@ app.get('/api/version', async () => ({
   commit: process.env.APP_COMMIT || null,
 }));
 
+// Read-only guest trial pack for SEO / unauthenticated visitors (zero DB writes)
+app.get<{ Querystring: { grade?: string } }>('/api/public/trial-pack', async (req) => {
+  const grade = Number(req.query.grade) === 4 ? 4 : 1;
+  const seenIds = new Set<string>();
+  const seenSigs = new Set<string>();
+  const items: PetQuestItem[] = [];
+
+  const pickFresh = (skills: string[], subject: 'math' | 'turkce'): PetQuestItem | null => {
+    const shuffled = [...skills].sort(() => Math.random() - 0.5);
+    for (const sk of shuffled) {
+      if (hasGenerator(sk)) {
+        const combined = new Set([...seenIds, ...seenSigs]);
+        const q = generate(sk, (grade === 1 ? 1 : 2) as Level, combined);
+        seenIds.add(q.id);
+        seenSigs.add(signature(q));
+        return { question: q, subject, fromMistake: false };
+      }
+      const rows = db.prepare('SELECT * FROM questions WHERE skill = ? AND difficulty <= 2').all(sk) as any[];
+      const unseen = rows.filter((r) => !seenIds.has(r.id));
+      const pool = unseen.length > 0 ? unseen : rows;
+      if (pool.length > 0) {
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+        const q = rowToQuestion(picked);
+        seenIds.add(q.id);
+        seenSigs.add(signature(q));
+        return { question: q, subject, fromMistake: false };
+      }
+    }
+    return null;
+  };
+
+  const mathSkills = grade === 1 ? ['m1.add', 'm1.sub'] : ['m4.mul', 'm4.div', 'm4.frac', 'm4.geo'];
+  const turkceSkills = grade === 1 ? ['t1.object'] : ['t4.sentence', 't4.synonym'];
+
+  const mathItems: PetQuestItem[] = [];
+  const turkceItems: PetQuestItem[] = [];
+
+  while (mathItems.length < 2) {
+    const item = pickFresh(mathSkills, 'math');
+    if (!item) break;
+    mathItems.push(item);
+  }
+  while (turkceItems.length < 2) {
+    const item = pickFresh(turkceSkills, 'turkce');
+    if (!item) break;
+    turkceItems.push(item);
+  }
+  while (mathItems.length + turkceItems.length < 4) {
+    const item = pickFresh(mathSkills, 'math');
+    if (!item) break;
+    mathItems.push(item);
+  }
+
+  const maxLen = Math.max(mathItems.length, turkceItems.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (mathItems[i]) items.push(mathItems[i]);
+    if (turkceItems[i]) items.push(turkceItems[i]);
+  }
+
+  const targetAge = grade === 1 ? 7 : 10;
+  const riddlePool = RIDDLES.filter((r) => r.age === targetAge && (r.mode ?? 'choice') === 'choice');
+  const sampleRiddle = riddlePool[Math.floor(Math.random() * Math.max(1, riddlePool.length))] ?? null;
+
+  return {
+    grade,
+    items,
+    bonusRiddle: sampleRiddle
+      ? {
+          id: sampleRiddle.id,
+          prompt: sampleRiddle.prompt,
+          choices: sampleRiddle.choices ?? [],
+          answer: sampleRiddle.answer ?? 0,
+          hint: sampleRiddle.hint,
+          explanation: sampleRiddle.explanation,
+        }
+      : null,
+  };
+});
+
 app.get('/api/bootstrap', async () => {
   const profiles = (db.prepare('SELECT * FROM profiles ORDER BY created_at ASC').all() as any[]).map(rowToProfile);
   const prizes = (db.prepare('SELECT * FROM prizes WHERE active = 1 ORDER BY cost ASC, star_cost ASC').all() as any[]).map((p) => ({
@@ -1711,9 +1790,11 @@ app.post('/api/parent/restore', async (req, reply) => {
   return { ok: true };
 });
 
-// Friendly direct links for KVKK / Privacy Policy (Google Play & SEO)
+// Friendly direct links for KVKK / Guest Trial (Google Play & SEO)
 app.get('/kvkk', async (_req, reply) => reply.redirect('/#/kvkk'));
 app.get('/gizlilik', async (_req, reply) => reply.redirect('/#/kvkk'));
+app.get('/deneme', async (_req, reply) => reply.redirect('/#/deneme'));
+app.get('/ucretsiz-dene', async (_req, reply) => reply.redirect('/#/deneme'));
 
 // Serve built web app if present
 const WEB_DIST = path.resolve(process.cwd(), 'web', 'dist');
