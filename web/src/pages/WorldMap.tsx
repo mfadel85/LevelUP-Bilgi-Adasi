@@ -459,6 +459,18 @@ export function WorldMap() {
             <span className="text-sm font-black">{t(lang, 'history')}</span>
           </button>
         </div>
+
+        <footer className="pt-2 pb-4 text-center text-xs font-bold text-slate-600/90 flex flex-wrap items-center justify-center gap-2">
+          <span>🐾 PatiBilge.com</span>
+          <span>•</span>
+          <button
+            type="button"
+            onClick={() => { playClick(); nav('/kvkk'); }}
+            className="underline hover:text-slate-900 cursor-pointer"
+          >
+            🔒 KVKK &amp; Çocuk Gizliliği
+          </button>
+        </footer>
       </main>
     </div>
   );

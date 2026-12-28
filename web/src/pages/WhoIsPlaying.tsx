@@ -204,6 +204,18 @@ export function WhoIsPlaying() {
         )}
       </main>
 
+      <footer className="py-4 px-4 text-center text-xs font-bold text-slate-500 flex flex-wrap items-center justify-center gap-3">
+        <span>🐾 PatiBilge.com</span>
+        <span>•</span>
+        <button
+          type="button"
+          onClick={() => { playClick(); nav('/kvkk'); }}
+          className="text-sky-700 hover:text-sky-900 underline cursor-pointer"
+        >
+          🔒 KVKK Aydınlatma Metni ve Çocuk Gizliliği
+        </button>
+      </footer>
+
       {lockedProfile && (
         <KidPinModal
           profile={lockedProfile}

@@ -1711,6 +1711,10 @@ app.post('/api/parent/restore', async (req, reply) => {
   return { ok: true };
 });
 
+// Friendly direct links for KVKK / Privacy Policy (Google Play & SEO)
+app.get('/kvkk', async (_req, reply) => reply.redirect('/#/kvkk'));
+app.get('/gizlilik', async (_req, reply) => reply.redirect('/#/kvkk'));
+
 // Serve built web app if present
 const WEB_DIST = path.resolve(process.cwd(), 'web', 'dist');
 if (fs.existsSync(WEB_DIST)) {

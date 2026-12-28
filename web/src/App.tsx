@@ -10,6 +10,7 @@ import { BooksPage } from './pages/BooksPage.tsx';
 import { ExamPage } from './pages/ExamPage.tsx';
 import { HistoryPage } from './pages/HistoryPage.tsx';
 import { IslandPage } from './pages/IslandPage.tsx';
+import { KvkkPage } from './pages/KvkkPage.tsx';
 import { MistakesPage } from './pages/MistakesPage.tsx';
 import { ParentPage } from './pages/ParentPage.tsx';
 import { PetPage } from './pages/PetPage.tsx';
@@ -67,6 +68,8 @@ export function App() {
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/mistakes" element={<MistakesPage />} />
         <Route path="/parent" element={<ParentPage />} />
+        <Route path="/kvkk" element={<KvkkPage />} />
+        <Route path="/gizlilik" element={<Navigate to="/kvkk" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </HashRouter>
