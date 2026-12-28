@@ -20,6 +20,15 @@ export function openDb(): DatabaseSync {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS families (
+      id TEXT PRIMARY KEY,
+      email TEXT UNIQUE,
+      password_hash TEXT NOT NULL,
+      display_name TEXT,
+      kvkk_accepted_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS profiles (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -202,15 +211,21 @@ export function openDb(): DatabaseSync {
   if (!cols.includes('daily_completed_date')) db.exec('ALTER TABLE profiles ADD COLUMN daily_completed_date TEXT;');
   if (!cols.includes('habit_stars')) db.exec('ALTER TABLE profiles ADD COLUMN habit_stars INTEGER NOT NULL DEFAULT 0;');
   if (!cols.includes('kid_pin')) db.exec('ALTER TABLE profiles ADD COLUMN kid_pin TEXT;');
+  if (!cols.includes('family_id')) db.exec("ALTER TABLE profiles ADD COLUMN family_id TEXT NOT NULL DEFAULT 'default';");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_profiles_family ON profiles(family_id);');
 
   const habitCols = (db.prepare('PRAGMA table_info(habits)').all() as { name: string }[]).map((c) => c.name);
   if (!habitCols.includes('daily_target')) db.exec('ALTER TABLE habits ADD COLUMN daily_target INTEGER NOT NULL DEFAULT 1;');
+  if (!habitCols.includes('family_id')) db.exec("ALTER TABLE habits ADD COLUMN family_id TEXT NOT NULL DEFAULT 'default';");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_habits_family ON habits(family_id);');
 
   const habitLogCols = (db.prepare('PRAGMA table_info(habit_logs)').all() as { name: string }[]).map((c) => c.name);
   if (!habitLogCols.includes('count')) db.exec('ALTER TABLE habit_logs ADD COLUMN count INTEGER NOT NULL DEFAULT 1;');
 
   const prizeCols = (db.prepare('PRAGMA table_info(prizes)').all() as { name: string }[]).map((c) => c.name);
   if (!prizeCols.includes('star_cost')) db.exec('ALTER TABLE prizes ADD COLUMN star_cost INTEGER NOT NULL DEFAULT 0;');
+  if (!prizeCols.includes('family_id')) db.exec("ALTER TABLE prizes ADD COLUMN family_id TEXT NOT NULL DEFAULT 'default';");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_prizes_family ON prizes(family_id);');
 
   const redCols = (db.prepare('PRAGMA table_info(redemptions)').all() as { name: string }[]).map((c) => c.name);
   if (!redCols.includes('star_cost')) db.exec('ALTER TABLE redemptions ADD COLUMN star_cost INTEGER NOT NULL DEFAULT 0;');

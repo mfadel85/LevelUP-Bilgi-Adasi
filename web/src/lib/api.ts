@@ -53,14 +53,29 @@ export interface ProfileState {
 }
 
 const TOKEN_KEY = 'bilgi_ormani_parent_token';
+const FAMILY_TOKEN_KEY = 'patibilge_family_token';
 
 export function getParentToken(): string | null {
-  return sessionStorage.getItem(TOKEN_KEY);
+  return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(FAMILY_TOKEN_KEY);
 }
 
 export function setParentToken(token: string | null) {
   if (token) sessionStorage.setItem(TOKEN_KEY, token);
   else sessionStorage.removeItem(TOKEN_KEY);
+}
+
+export function getFamilyToken(): string | null {
+  return localStorage.getItem(FAMILY_TOKEN_KEY);
+}
+
+export function setFamilyToken(token: string | null) {
+  if (token) {
+    localStorage.setItem(FAMILY_TOKEN_KEY, token);
+    sessionStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(FAMILY_TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+  }
 }
 
 export const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
@@ -97,7 +112,25 @@ export const api = {
         explanation?: string;
       } | null;
     }>(`/api/public/trial-pack?grade=${grade}`),
-  bootstrap: () => req<BootstrapData>('/api/bootstrap'),
+  registerFamily: (data: {
+    email: string;
+    password: string;
+    displayName?: string;
+    kvkkAccepted: boolean;
+    childName?: string;
+    childGrade?: number;
+    guestTrial?: { nickname?: string; grade?: number; species?: PetSpecies; xp?: number; puan?: number };
+  }) =>
+    req<{ token: string; family: { id: string; email: string; displayName: string | null }; profile: Profile }>(
+      '/api/auth/register',
+      { method: 'POST', body: JSON.stringify(data) },
+    ),
+  loginFamily: (email: string, password: string) =>
+    req<{ token: string; family: { id: string; email: string; displayName: string | null }; profiles: Profile[] }>(
+      '/api/auth/login',
+      { method: 'POST', body: JSON.stringify({ email, password }) },
+    ),
+  bootstrap: () => req<BootstrapData>('/api/bootstrap', {}, Boolean(getFamilyToken())),
   profileState: (id: string) => req<ProfileState>(`/api/profiles/${id}`),
   verifyKidPin: (id: string, pin: string[]) =>
     req<{ ok: boolean }>(`/api/profiles/${id}/verify-pin`, { method: 'POST', body: JSON.stringify({ pin }) }),

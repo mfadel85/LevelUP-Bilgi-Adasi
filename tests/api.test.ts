@@ -170,6 +170,52 @@ test('server starts against temp DATA_DIR and enforces idempotent riddle rewards
     assert.ok(trialRes.items.some((i) => i.subject === 'turkce'));
     assert.ok(trialRes.bonusRiddle?.prompt);
 
+    // Multi-family registration imports guest trial egg & XP and isolates tenant data
+    const regNoKvkk = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'yeni@patibilge.com', password: 'secret123', kvkkAccepted: false }),
+    });
+    assert.equal(regNoKvkk.status, 400);
+
+    const regOk = await (await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'yeni@patibilge.com',
+        password: 'secret123',
+        kvkkAccepted: true,
+        guestTrial: { nickname: 'Efe', grade: 4, species: 'capybara', xp: 55, puan: 40 },
+      }),
+    })).json() as {
+      token: string;
+      family: { id: string; email: string };
+      profile: { id: string; name: string; puan: number; xp: number; settings: { pet?: { activeSpecies: string; pets: { capybara?: { xp: number } } } } };
+    };
+    assert.ok(regOk.token);
+    assert.equal(regOk.profile.name, 'Efe');
+    assert.equal(regOk.profile.puan, 90); // 50 starter + 40 guest
+    assert.equal(regOk.profile.settings.pet?.activeSpecies, 'capybara');
+    assert.equal(regOk.profile.settings.pet?.pets.capybara?.xp, 55);
+
+    // Family bootstrap returns ONLY that family's profiles (strict isolation from default family)
+    const famBoot = await (await fetch(`${base}/api/bootstrap`, {
+      headers: { Authorization: `Bearer ${regOk.token}` },
+    })).json() as { profiles: { name: string }[]; habits: unknown[]; prizes: unknown[] };
+    assert.equal(famBoot.profiles.length, 1);
+    assert.equal(famBoot.profiles[0].name, 'Efe');
+    assert.ok(famBoot.habits.length >= 4);
+    assert.ok(famBoot.prizes.length >= 3);
+
+    // Login works with registered credentials
+    const loginRes = await (await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'yeni@patibilge.com', password: 'secret123' }),
+    })).json() as { token: string; profiles: { name: string }[] };
+    assert.ok(loginRes.token);
+    assert.equal(loginRes.profiles[0].name, 'Efe');
+
     // Full 49-question BILSEM exam gradual difficulty ramp
     const qEarly = await (await fetch(`${base}/api/exam/next`, {
       method: 'POST',

@@ -46,7 +46,7 @@ import type {
   Question,
   Redemption,
 } from '../../shared/types.ts';
-import { hashPassword, requireParent, signParentToken, verifyParentToken, verifyPassword } from './auth.ts';
+import { getOptionalFamilyId, hashPassword, requireParent, signParentToken, verifyParentToken, verifyPassword } from './auth.ts';
 import { DB_PATH, getSetting, MEDIA_DIR, openDb, setSetting } from './db.ts';
 import { generateCartoonImageWithGemini, generateQuestionsWithGemini } from './gemini.ts';
 import { DEFAULT_SETTINGS, SEED_MEDIA_DIR, seedIfNeeded } from './seed.ts';
@@ -56,6 +56,45 @@ seedIfNeeded(db);
 
 let tokenSecret = getSetting(db, 'tokenSecret')!;
 const parentOnly = requireParent(tokenSecret);
+
+function ensureDefaultFamily() {
+  const pwHash = getSetting(db, 'parentPasswordHash');
+  if (!pwHash) return;
+  const existing = db.prepare('SELECT id FROM families WHERE id = ?').get('default');
+  if (!existing) {
+    db.prepare(
+      'INSERT INTO families (id, email, password_hash, display_name, created_at) VALUES (?, NULL, ?, ?, ?)',
+    ).run('default', pwHash, 'Ana Aile', new Date().toISOString());
+  }
+}
+ensureDefaultFamily();
+
+function reqFamilyId(req: any): string {
+  return req?.familyId || 'default';
+}
+
+function seedStarterFamilyItems(familyId: string) {
+  const now = new Date().toISOString();
+  const hCount = (db.prepare('SELECT COUNT(*) AS c FROM habits WHERE family_id = ?').get(familyId) as { c: number }).c;
+  if (hCount === 0) {
+    const insH = db.prepare(
+      'INSERT INTO habits (id, family_id, title, emoji, puan, daily_target, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)',
+    );
+    insH.run(`h-${familyId}-brush`, familyId, 'Diş Fırçalama', '🪥', 100, 2, now);
+    insH.run(`h-${familyId}-read`, familyId, 'Kitap Okuma', '📚', 100, 1, now);
+    insH.run(`h-${familyId}-meal`, familyId, 'Yemeğimi Güzel Yedim', '🍽️', 100, 1, now);
+    insH.run(`h-${familyId}-sleep`, familyId, '23:00’den Önce Uyudum', '😴', 100, 1, now);
+  }
+  const pCount = (db.prepare('SELECT COUNT(*) AS c FROM prizes WHERE family_id = ?').get(familyId) as { c: number }).c;
+  if (pCount === 0) {
+    const insP = db.prepare(
+      'INSERT INTO prizes (id, family_id, title, emoji, cost, star_cost, active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)',
+    );
+    insP.run(`p-${familyId}-movie`, familyId, 'Aile Film Gecesi', '🎬', 150, 200, now);
+    insP.run(`p-${familyId}-ice`, familyId, 'Dondurma Ödülü', '🍦', 100, 0, now);
+    insP.run(`p-${familyId}-park`, familyId, 'Park & Oyun Saati', '🛝', 0, 300, now);
+  }
+}
 
 const app = Fastify({ logger: false, bodyLimit: 20 * 1024 * 1024 });
 await app.register(cors, {
@@ -316,31 +355,121 @@ app.get<{ Querystring: { grade?: string } }>('/api/public/trial-pack', async (re
   };
 });
 
-app.get('/api/bootstrap', async () => {
-  const profiles = (db.prepare('SELECT * FROM profiles ORDER BY created_at ASC').all() as any[]).map(rowToProfile);
-  const prizes = (db.prepare('SELECT * FROM prizes WHERE active = 1 ORDER BY cost ASC, star_cost ASC').all() as any[]).map((p) => ({
+app.get('/api/bootstrap', async (req) => {
+  const familyId = getOptionalFamilyId(req, tokenSecret) ?? 'default';
+  const profiles = (db.prepare('SELECT * FROM profiles WHERE family_id = ? ORDER BY created_at ASC').all(familyId) as any[]).map(rowToProfile);
+  const prizes = (db.prepare('SELECT * FROM prizes WHERE family_id = ? AND active = 1 ORDER BY cost ASC, star_cost ASC').all(familyId) as any[]).map((p) => ({
     ...p,
     starCost: p.star_cost ?? 0,
     active: Boolean(p.active),
   })) as Prize[];
-  const needsSetup = !getSetting(db, 'parentPasswordHash');
-  const habits = (db.prepare('SELECT * FROM habits WHERE active = 1 ORDER BY created_at ASC').all() as any[]).map(rowToHabit);
-  return { needsSetup, profiles, subjects: SUBJECTS, skills: SKILLS, shopItems: SHOP_ITEMS, badges: BADGES, stickers: STICKERS, prizes, habits, familyGoal: getFamilyGoal() };
+  const needsSetup = !getSetting(db, 'parentPasswordHash') && familyId === 'default';
+  const habits = (db.prepare('SELECT * FROM habits WHERE family_id = ? AND active = 1 ORDER BY created_at ASC').all(familyId) as any[]).map(rowToHabit);
+  return { needsSetup, familyId, profiles, subjects: SUBJECTS, skills: SKILLS, shopItems: SHOP_ITEMS, badges: BADGES, stickers: STICKERS, prizes, habits, familyGoal: getFamilyGoal() };
 });
 
-function createChildProfile(name: string, grade: number, color = '#ff7eb6') {
+function createChildProfile(
+  name: string,
+  grade: number,
+  color = '#ff7eb6',
+  familyId = 'default',
+  guestImport?: { species?: PetSpecies; xp?: number; puan?: number },
+) {
   const id = `kid-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
   const now = new Date().toISOString();
-  const settings = { ...DEFAULT_SETTINGS, autoRead: grade <= 2 };
+  const settings: ProfileSettings = { ...DEFAULT_SETTINGS, autoRead: grade <= 2 };
+  if (guestImport?.species && PET_SPECIES.some((s) => s.id === guestImport.species)) {
+    const startPetXp = Math.max(0, Math.min(500, Math.round(guestImport.xp ?? 0)));
+    settings.pet = {
+      activeSpecies: guestImport.species,
+      pets: { [guestImport.species]: defaultPetCompanion(guestImport.species, undefined, startPetXp) },
+    };
+  }
+  const startPuan = 50 + Math.max(0, Math.min(500, Math.round(guestImport?.puan ?? 0)));
+  const startXp = Math.max(0, Math.min(500, Math.round(guestImport?.xp ?? 0)));
   db.prepare(`
-    INSERT INTO profiles (id, name, grade, color, avatar_json, puan, xp, settings_json, created_at)
-    VALUES (?, ?, ?, ?, ?, 50, 0, ?, ?)
-  `).run(id, name.trim(), grade, color, JSON.stringify(DEFAULT_AVATAR_TALYA), JSON.stringify(settings), now);
+    INSERT INTO profiles (id, family_id, name, grade, color, avatar_json, puan, xp, settings_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, familyId, name.trim(), grade, color, JSON.stringify(DEFAULT_AVATAR_TALYA), startPuan, startXp, JSON.stringify(settings), now);
 
   const insertOwned = db.prepare('INSERT OR IGNORE INTO owned_items (profile_id, item_id, acquired_at) VALUES (?, ?, ?)');
   for (const itemId of starterItemIds()) insertOwned.run(id, itemId, now);
   return rowToProfile(db.prepare('SELECT * FROM profiles WHERE id = ?').get(id));
 }
+
+// ---- Multi-Family Auth Routes (Phase 2) ----
+
+app.post<{
+  Body: {
+    email: string;
+    password: string;
+    displayName?: string;
+    kvkkAccepted: boolean;
+    childName?: string;
+    childGrade?: number;
+    guestTrial?: { nickname?: string; grade?: number; species?: PetSpecies; xp?: number; puan?: number };
+  };
+}>('/api/auth/register', async (req, reply) => {
+  const { email, password, displayName, kvkkAccepted, childName, childGrade, guestTrial } = req.body ?? {};
+  const normEmail = String(email ?? '').trim().toLowerCase();
+  if (!normEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normEmail)) {
+    return reply.code(400).send({ error: 'Geçerli bir e-posta adresi girin.' });
+  }
+  if (!password || password.length < 6) {
+    return reply.code(400).send({ error: 'Şifre en az 6 karakter olmalı.' });
+  }
+  if (!kvkkAccepted) {
+    return reply.code(400).send({ error: 'Devam etmek için KVKK Aydınlatma Metni’ni onaylamanız gerekir.' });
+  }
+  const existing = db.prepare('SELECT id FROM families WHERE email = ?').get(normEmail);
+  if (existing) {
+    return reply.code(409).send({ error: 'Bu e-posta adresi zaten kayıtlı. Giriş yapmayı deneyin.' });
+  }
+
+  const familyId = `fam-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+  db.prepare(
+    'INSERT INTO families (id, email, password_hash, display_name, kvkk_accepted_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(familyId, normEmail, hashPassword(password), displayName?.trim() || null, now, now);
+
+  seedStarterFamilyItems(familyId);
+
+  const kidName = (guestTrial?.nickname || childName || 'Kaşif').trim().slice(0, 24);
+  const kidGrade = Number(guestTrial?.grade || childGrade || 1) === 4 ? 4 : Math.max(1, Math.min(4, Number(guestTrial?.grade || childGrade || 1)));
+  const profile = createChildProfile(kidName, kidGrade, '#a78bfa', familyId, guestTrial);
+
+  const token = signParentToken(tokenSecret, familyId);
+  return {
+    token,
+    family: { id: familyId, email: normEmail, displayName: displayName?.trim() || null },
+    profile,
+  };
+});
+
+app.post<{ Body: { email: string; password: string } }>('/api/auth/login', async (req, reply) => {
+  const normEmail = String(req.body?.email ?? '').trim().toLowerCase();
+  const password = String(req.body?.password ?? '');
+  const fam = db.prepare('SELECT * FROM families WHERE email = ?').get(normEmail) as
+    | { id: string; email: string; password_hash: string; display_name: string | null }
+    | undefined;
+  if (!fam || !verifyPassword(password, fam.password_hash)) {
+    return reply.code(401).send({ error: 'E-posta veya şifre hatalı.' });
+  }
+  const profiles = (db.prepare('SELECT * FROM profiles WHERE family_id = ? ORDER BY created_at ASC').all(fam.id) as any[]).map(rowToProfile);
+  const token = signParentToken(tokenSecret, fam.id);
+  return {
+    token,
+    family: { id: fam.id, email: fam.email, displayName: fam.display_name },
+    profiles,
+  };
+});
+
+app.get('/api/auth/me', { preHandler: parentOnly }, async (req) => {
+  const familyId = reqFamilyId(req);
+  const fam = db.prepare('SELECT id, email, display_name AS displayName, created_at AS createdAt FROM families WHERE id = ?').get(familyId);
+  const profiles = (db.prepare('SELECT * FROM profiles WHERE family_id = ? ORDER BY created_at ASC').all(familyId) as any[]).map(rowToProfile);
+  return { family: fam ?? { id: familyId, email: null, displayName: 'Ana Aile' }, profiles };
+});
 
 app.post<{ Body: { password: string; children?: { name: string; grade: number; color?: string }[] } }>('/api/setup', async (req, reply) => {
   if (getSetting(db, 'parentPasswordHash')) {
@@ -350,10 +479,11 @@ app.post<{ Body: { password: string; children?: { name: string; grade: number; c
     return reply.code(400).send({ error: 'Ebeveyn şifresi en az 4 karakter olmalı.' });
   }
   setSetting(db, 'parentPasswordHash', hashPassword(req.body.password));
+  ensureDefaultFamily();
   for (const c of req.body.children ?? []) {
-    if (c.name?.trim()) createChildProfile(c.name, Number(c.grade) || 1, c.color || '#ff7eb6');
+    if (c.name?.trim()) createChildProfile(c.name, Number(c.grade) || 1, c.color || '#ff7eb6', 'default');
   }
-  return { token: signParentToken(tokenSecret) };
+  return { token: signParentToken(tokenSecret, 'default') };
 });
 
 app.get<{ Params: { id: string } }>('/api/profiles/:id', async (req, reply) => {
@@ -972,8 +1102,9 @@ app.get('/api/parent/export', { preHandler: parentOnly }, async () => {
   return { version: 1, exportedAt: new Date().toISOString(), questions: rows.map(rowToQuestion) };
 });
 
-app.get('/api/parent/prizes', { preHandler: parentOnly }, async () => {
-  return (db.prepare('SELECT * FROM prizes ORDER BY cost ASC, star_cost ASC').all() as any[]).map((p) => ({
+app.get('/api/parent/prizes', { preHandler: parentOnly }, async (req) => {
+  const familyId = reqFamilyId(req);
+  return (db.prepare('SELECT * FROM prizes WHERE family_id = ? ORDER BY cost ASC, star_cost ASC').all(familyId) as any[]).map((p) => ({
     ...p,
     starCost: p.star_cost ?? 0,
     active: Boolean(p.active),
@@ -981,29 +1112,33 @@ app.get('/api/parent/prizes', { preHandler: parentOnly }, async () => {
 });
 
 app.post<{ Body: Partial<Prize> & { title: string; cost: number; starCost?: number } }>('/api/parent/prizes', { preHandler: parentOnly }, async (req) => {
+  const familyId = reqFamilyId(req);
   const id = req.body.id || `prize-${crypto.randomBytes(3).toString('hex')}`;
   const now = new Date().toISOString();
   const goldCost = Math.max(0, Math.round(req.body.cost ?? 0));
   const starCost = Math.max(0, Math.round(req.body.starCost ?? 0));
   db.prepare(`
-    INSERT INTO prizes (id, title, emoji, cost, star_cost, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO prizes (id, family_id, title, emoji, cost, star_cost, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, cost = excluded.cost, star_cost = excluded.star_cost, active = excluded.active
-  `).run(id, req.body.title, req.body.emoji || '🎁', goldCost === 0 && starCost === 0 ? 100 : goldCost, starCost, req.body.active === false ? 0 : 1, now);
+    WHERE prizes.family_id = excluded.family_id
+  `).run(id, familyId, req.body.title, req.body.emoji || '🎁', goldCost === 0 && starCost === 0 ? 100 : goldCost, starCost, req.body.active === false ? 0 : 1, now);
   return { id };
 });
 
 app.delete<{ Params: { id: string } }>('/api/parent/prizes/:id', { preHandler: parentOnly }, async (req) => {
-  db.prepare('DELETE FROM prizes WHERE id = ?').run(req.params.id);
+  db.prepare('DELETE FROM prizes WHERE id = ? AND family_id = ?').run(req.params.id, reqFamilyId(req));
   return { ok: true };
 });
 
-app.get('/api/parent/redemptions', { preHandler: parentOnly }, async () => {
+app.get('/api/parent/redemptions', { preHandler: parentOnly }, async (req) => {
+  const familyId = reqFamilyId(req);
   return db.prepare(`
     SELECT r.*, COALESCE(r.star_cost, 0) AS starCost, p.name AS profileName
     FROM redemptions r JOIN profiles p ON p.id = r.profile_id
+    WHERE p.family_id = ?
     ORDER BY CASE r.status WHEN 'requested' THEN 0 ELSE 1 END, r.created_at DESC
     LIMIT 50
-  `).all();
+  `).all(familyId);
 });
 
 app.post<{ Params: { id: string }; Body: { decision: 'approved' | 'rejected' } }>(
@@ -1114,11 +1249,11 @@ app.delete<{ Params: { id: string } }>('/api/parent/ai/queue/:id', { preHandler:
 // Dynamic Child Profile Create / Delete
 app.post<{ Body: { name: string; grade: number; color?: string } }>('/api/parent/profiles', { preHandler: parentOnly }, async (req, reply) => {
   if (!req.body.name?.trim()) return reply.code(400).send({ error: 'İsim gerekli.' });
-  return createChildProfile(req.body.name, Number(req.body.grade) || 1, req.body.color || '#ff7eb6');
+  return createChildProfile(req.body.name, Number(req.body.grade) || 1, req.body.color || '#ff7eb6', reqFamilyId(req));
 });
 
 app.delete<{ Params: { id: string } }>('/api/parent/profiles/:id', { preHandler: parentOnly }, async (req) => {
-  db.prepare('DELETE FROM profiles WHERE id = ?').run(req.params.id);
+  db.prepare('DELETE FROM profiles WHERE id = ? AND family_id = ?').run(req.params.id, reqFamilyId(req));
   return { ok: true };
 });
 
@@ -1165,23 +1300,25 @@ app.post<{ Body: { profileId: string; habitId: string } }>('/api/habits/complete
   return { state: getProfileState(profileId), awardedPuan: habit.puan, awardedStars: habit.puan, awardedPetXp: petRes.awardedPetXp };
 });
 
-app.get('/api/parent/habits', { preHandler: parentOnly }, async () => {
-  return (db.prepare('SELECT * FROM habits ORDER BY created_at ASC').all() as any[]).map(rowToHabit);
+app.get('/api/parent/habits', { preHandler: parentOnly }, async (req) => {
+  return (db.prepare('SELECT * FROM habits WHERE family_id = ? ORDER BY created_at ASC').all(reqFamilyId(req)) as any[]).map(rowToHabit);
 });
 
 app.post<{ Body: Partial<Habit> & { title: string; puan: number } }>('/api/parent/habits', { preHandler: parentOnly }, async (req) => {
+  const familyId = reqFamilyId(req);
   const id = req.body.id || `habit-${crypto.randomBytes(3).toString('hex')}`;
   const now = new Date().toISOString();
   const dailyTarget = Math.max(1, Math.round(req.body.dailyTarget ?? 1));
   db.prepare(`
-    INSERT INTO habits (id, title, emoji, puan, daily_target, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO habits (id, family_id, title, emoji, puan, daily_target, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET title = excluded.title, emoji = excluded.emoji, puan = excluded.puan, daily_target = excluded.daily_target, active = excluded.active
-  `).run(id, req.body.title.trim(), req.body.emoji || '✨', Math.max(5, Math.round(req.body.puan)), dailyTarget, req.body.active === false ? 0 : 1, now);
+    WHERE habits.family_id = excluded.family_id
+  `).run(id, familyId, req.body.title.trim(), req.body.emoji || '✨', Math.max(5, Math.round(req.body.puan)), dailyTarget, req.body.active === false ? 0 : 1, now);
   return { id };
 });
 
 app.delete<{ Params: { id: string } }>('/api/parent/habits/:id', { preHandler: parentOnly }, async (req) => {
-  db.prepare('DELETE FROM habits WHERE id = ?').run(req.params.id);
+  db.prepare('DELETE FROM habits WHERE id = ? AND family_id = ?').run(req.params.id, reqFamilyId(req));
   return { ok: true };
 });
 

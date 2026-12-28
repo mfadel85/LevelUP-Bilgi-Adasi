@@ -7,8 +7,9 @@ import { getSpeciesDef, PET_SPECIES, petProgress } from '../../../shared/pets.ts
 import type { PetQuestItem, PetSpecies } from '../../../shared/types.ts';
 import { MathVisual } from '../components/MathVisual.tsx';
 import { PetSVG } from '../components/PetSVG.tsx';
-import { api, mediaUrl } from '../lib/api.ts';
+import { api, mediaUrl, setFamilyToken } from '../lib/api.ts';
 import { playAlmost, playCheer, playClick, playCorrect, playLevelUp, playWrong, speakTr, stopSpeaking } from '../lib/audio.ts';
+import { useAppStore } from '../store/useAppStore.ts';
 
 export const GUEST_TRIAL_STORAGE_KEY = 'patibilge_guest_trial_v1';
 
@@ -37,12 +38,19 @@ function loadSavedGuest(): GuestTrialState | null {
 
 export function GuestTrialPage() {
   const nav = useNavigate();
+  const { init, selectProfile } = useAppStore();
   const saved = loadSavedGuest();
 
   const [step, setStep] = useState<Step>(saved ? 'save' : 'intro');
   const [nickname, setNickname] = useState(saved?.nickname ?? '');
   const [grade, setGrade] = useState<1 | 4>(saved?.grade ?? 1);
   const [species, setSpecies] = useState<PetSpecies>(saved?.species ?? 'capybara');
+
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regKvkk, setRegKvkk] = useState(false);
+  const [regBusy, setRegBusy] = useState(false);
+  const [regErr, setRegErr] = useState<string | null>(null);
 
   const [items, setItems] = useState<PetQuestItem[]>([]);
   const [loadingPack, setLoadingPack] = useState(false);
@@ -162,6 +170,46 @@ export function GuestTrialPage() {
     else playCheer();
     confetti({ particleCount: 120, spread: 95, origin: { y: 0.55 } });
     setStep('save');
+  }
+
+  async function handleRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setRegErr(null);
+    if (!regKvkk) {
+      setRegErr('Lütfen KVKK Aydınlatma Metni’ni onaylayın.');
+      return;
+    }
+    setRegBusy(true);
+    try {
+      const res = await api.registerFamily({
+        email: regEmail,
+        password: regPassword,
+        kvkkAccepted: regKvkk,
+        guestTrial: {
+          nickname: nickname.trim() || 'Kaşif',
+          grade,
+          species,
+          xp,
+          puan,
+        },
+      });
+      setFamilyToken(res.token);
+      try {
+        localStorage.removeItem(GUEST_TRIAL_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      await init();
+      await selectProfile(res.profile.id);
+      playLevelUp();
+      confetti({ particleCount: 110, spread: 90, origin: { y: 0.55 } });
+      nav('/pet');
+    } catch (err) {
+      playWrong();
+      setRegErr((err as Error).message);
+    } finally {
+      setRegBusy(false);
+    }
   }
 
   function resetTrial() {
@@ -575,33 +623,83 @@ export function GuestTrialPage() {
               </div>
             </div>
 
-            <div className="rounded-2xl bg-gradient-to-r from-sky-50 via-violet-50 to-pink-50 border-2 border-violet-200 p-5 text-left space-y-2.5 max-w-lg mx-auto">
+            <form
+              onSubmit={handleRegister}
+              className="rounded-2xl bg-gradient-to-r from-sky-50 via-violet-50 to-pink-50 border-2 border-violet-200 p-5 text-left space-y-3 max-w-lg mx-auto"
+            >
               <div className="font-black text-violet-900 text-base">
-                💾 Yumurtanı Kaydet &amp; Tüm Platformu Aç!
+                💾 Ücretsiz Ebeveyn Hesabı Oluştur &amp; Yumurtanı Kaydet!
               </div>
-              <p className="text-xs md:text-sm font-semibold text-slate-700">
-                İlerlemen şimdilik bu cihazda saklandı. Ücretsiz ebeveyn hesabıyla şunların tamamı açılır:
+              <p className="text-xs font-semibold text-slate-700">
+                <strong>{def.name}</strong> yumurtan ve kazandığın <strong>+{xp} XP</strong> otomatik olarak yeni hesabına aktarılır!
               </p>
-              <ul className="text-xs md:text-sm font-bold text-slate-700 space-y-1">
-                <li>✅ <strong>{def.name}</strong> yumurtan ve kazandığın <strong>+{xp} XP</strong> aynen aktarılır</li>
-                <li>✅ Matematik, Türkçe, Fen &amp; <strong>245+ bilmece</strong></li>
-                <li>✅ Günlük alışkanlık yıldızları (⭐), kitap okuma ve aile ödülleri</li>
-                <li>✅ %100 reklamsız &amp; KVKK uyumlu kapalı aile ortamı</li>
-              </ul>
-            </div>
 
-            <div className="flex flex-col sm:flex-row justify-center gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="email"
+                  required
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  placeholder="Ebeveyn e-posta"
+                  className="px-3.5 py-2.5 rounded-xl border-2 border-violet-200 bg-white text-sm font-bold focus:border-violet-500 focus:outline-none"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={regPassword}
+                  onChange={(e) => setRegPassword(e.target.value)}
+                  placeholder="Şifre (en az 6 karakter)"
+                  className="px-3.5 py-2.5 rounded-xl border-2 border-violet-200 bg-white text-sm font-bold focus:border-violet-500 focus:outline-none"
+                />
+              </div>
+
+              <label className="flex items-start gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={regKvkk}
+                  onChange={(e) => setRegKvkk(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 accent-violet-600"
+                />
+                <span>
+                  <button
+                    type="button"
+                    onClick={() => nav('/kvkk')}
+                    className="underline text-sky-700 font-black cursor-pointer"
+                  >
+                    KVKK Aydınlatma Metni ve Çocuk Gizliliği Politikası
+                  </button>
+                  ’nı okudum ve ebeveyn olarak onaylıyorum.
+                </span>
+              </label>
+
+              {regErr && (
+                <div className="rounded-xl bg-rose-100 border border-rose-300 px-3 py-2 text-xs font-black text-rose-800">
+                  {regErr}
+                </div>
+              )}
+
               <button
-                onClick={() => { playClick(); nav('/'); }}
-                className="kid-btn px-7 py-3.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white text-base font-black shadow-[0_4px_0_#5b21b6]"
+                type="submit"
+                disabled={regBusy}
+                className="kid-btn w-full py-3.5 bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 disabled:opacity-50 text-white text-base font-black shadow-[0_4px_0_#5b21b6]"
               >
-                👨‍👩‍👧‍👦 Ebeveyn Hesabıyla Devam Et →
+                {regBusy ? 'Hesabın Hazırlanıyor...' : '🚀 Yumurtamı Kaydet & Başla!'}
               </button>
+            </form>
+
+            <div className="flex flex-wrap justify-center gap-3 pt-1">
               <button
                 onClick={resetTrial}
-                className="kid-btn px-5 py-3 bg-amber-100 hover:bg-amber-200 text-amber-900 text-sm font-black border border-amber-300"
+                className="kid-btn px-5 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-black border border-amber-300"
               >
                 🔄 Farklı Yumurta Dene
+              </button>
+              <button
+                onClick={() => { playClick(); nav('/'); }}
+                className="kid-btn px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+              >
+                Zaten hesabım var (Giriş)
               </button>
             </div>
 
