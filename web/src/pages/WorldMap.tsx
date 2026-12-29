@@ -35,7 +35,7 @@ export function WorldMap() {
   const mistakeCount = profileState.mistakeCount;
   const today = new Date().toISOString().slice(0, 10);
   const dailyDone = profile.dailyCompletedDate === today;
-  const fg = bootstrap.familyGoal;
+  const fg = bootstrap.familyGoal ?? { title: 'Aile Hedefi', emoji: '🎯', target: 500, current: 0 };
   const fgPct = fg ? Math.min(100, Math.round((fg.current / fg.target) * 100)) : 0;
   const placeTheme = getStickerTheme(profile.settings.placeThemeSticker);
   const placedStickerDefs = (profile.settings.placedStickers ?? [])

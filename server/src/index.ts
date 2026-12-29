@@ -356,16 +356,45 @@ app.get<{ Querystring: { grade?: string } }>('/api/public/trial-pack', async (re
 });
 
 app.get('/api/bootstrap', async (req) => {
-  const familyId = getOptionalFamilyId(req, tokenSecret) ?? 'default';
-  const profiles = (db.prepare('SELECT * FROM profiles WHERE family_id = ? ORDER BY created_at ASC').all(familyId) as any[]).map(rowToProfile);
-  const prizes = (db.prepare('SELECT * FROM prizes WHERE family_id = ? AND active = 1 ORDER BY cost ASC, star_cost ASC').all(familyId) as any[]).map((p) => ({
+  const authedFamilyId = getOptionalFamilyId(req, tokenSecret);
+  const needsSetup = !getSetting(db, 'parentPasswordHash');
+  if (!authedFamilyId) {
+    return {
+      needsSetup,
+      authenticated: false,
+      familyId: null,
+      profiles: [],
+      subjects: SUBJECTS,
+      skills: SKILLS,
+      shopItems: SHOP_ITEMS,
+      badges: BADGES,
+      stickers: STICKERS,
+      prizes: [],
+      habits: [],
+      familyGoal: null,
+    };
+  }
+  const profiles = (db.prepare('SELECT * FROM profiles WHERE family_id = ? ORDER BY created_at ASC').all(authedFamilyId) as any[]).map(rowToProfile);
+  const prizes = (db.prepare('SELECT * FROM prizes WHERE family_id = ? AND active = 1 ORDER BY cost ASC, star_cost ASC').all(authedFamilyId) as any[]).map((p) => ({
     ...p,
     starCost: p.star_cost ?? 0,
     active: Boolean(p.active),
   })) as Prize[];
-  const needsSetup = !getSetting(db, 'parentPasswordHash') && familyId === 'default';
-  const habits = (db.prepare('SELECT * FROM habits WHERE family_id = ? AND active = 1 ORDER BY created_at ASC').all(familyId) as any[]).map(rowToHabit);
-  return { needsSetup, familyId, profiles, subjects: SUBJECTS, skills: SKILLS, shopItems: SHOP_ITEMS, badges: BADGES, stickers: STICKERS, prizes, habits, familyGoal: getFamilyGoal() };
+  const habits = (db.prepare('SELECT * FROM habits WHERE family_id = ? AND active = 1 ORDER BY created_at ASC').all(authedFamilyId) as any[]).map(rowToHabit);
+  return {
+    needsSetup: false,
+    authenticated: true,
+    familyId: authedFamilyId,
+    profiles,
+    subjects: SUBJECTS,
+    skills: SKILLS,
+    shopItems: SHOP_ITEMS,
+    badges: BADGES,
+    stickers: STICKERS,
+    prizes,
+    habits,
+    familyGoal: getFamilyGoal(),
+  };
 });
 
 function createChildProfile(

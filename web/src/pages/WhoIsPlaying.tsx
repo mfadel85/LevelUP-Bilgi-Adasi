@@ -10,6 +10,7 @@ import { TopBar } from '../components/TopBar.tsx';
 import { api, getFamilyToken, setFamilyToken, setParentToken } from '../lib/api.ts';
 import { playClick } from '../lib/audio.ts';
 import { useAppStore } from '../store/useAppStore.ts';
+import { LandingPage } from './LandingPage.tsx';
 
 export function WhoIsPlaying() {
   const nav = useNavigate();
@@ -93,6 +94,10 @@ export function WhoIsPlaying() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (!loading && bootstrap && !bootstrap.needsSetup && !bootstrap.authenticated) {
+    return <LandingPage />;
   }
 
   return (

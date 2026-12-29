@@ -52,9 +52,20 @@ test('server starts against temp DATA_DIR and enforces idempotent riddle rewards
       body: JSON.stringify({ password: 'test-parent-pass', children: [{ name: 'TestKid', grade: 4 }] }),
     });
     assert.equal(setupRes.status, 200);
+    const { token: setupToken } = await setupRes.json() as { token: string };
 
-    const bootAfter = await (await fetch(`${base}/api/bootstrap`)).json() as { needsSetup: boolean; profiles: Array<{ id: string }> };
+    // Unauthenticated bootstrap must NOT leak family profiles
+    const anonBoot = await (await fetch(`${base}/api/bootstrap`)).json() as { authenticated?: boolean; needsSetup: boolean; profiles: Array<{ id: string }> };
+    assert.equal(anonBoot.needsSetup, false);
+    assert.equal(anonBoot.authenticated, false);
+    assert.equal(anonBoot.profiles.length, 0);
+
+    // Authenticated bootstrap returns the family's profiles
+    const bootAfter = await (await fetch(`${base}/api/bootstrap`, {
+      headers: { Authorization: `Bearer ${setupToken}` },
+    })).json() as { authenticated?: boolean; needsSetup: boolean; profiles: Array<{ id: string }> };
     assert.equal(bootAfter.needsSetup, false);
+    assert.equal(bootAfter.authenticated, true);
     assert.equal(bootAfter.profiles.length, 1);
 
     const profileId = bootAfter.profiles[0].id;

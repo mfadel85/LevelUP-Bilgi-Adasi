@@ -27,6 +27,8 @@ import type { ShopItem } from '../../../shared/shop.ts';
 
 export interface BootstrapData {
   needsSetup?: boolean;
+  authenticated?: boolean;
+  familyId?: string | null;
   profiles: Profile[];
   subjects: SubjectDef[];
   skills: SkillDef[];
@@ -35,7 +37,7 @@ export interface BootstrapData {
   stickers: StickerDef[];
   prizes: Prize[];
   habits: Habit[];
-  familyGoal: FamilyGoal;
+  familyGoal: FamilyGoal | null;
 }
 
 export interface ProfileState {
@@ -130,7 +132,7 @@ export const api = {
       '/api/auth/login',
       { method: 'POST', body: JSON.stringify({ email, password }) },
     ),
-  bootstrap: () => req<BootstrapData>('/api/bootstrap', {}, Boolean(getFamilyToken())),
+  bootstrap: () => req<BootstrapData>('/api/bootstrap', {}, Boolean(getParentToken())),
   profileState: (id: string) => req<ProfileState>(`/api/profiles/${id}`),
   verifyKidPin: (id: string, pin: string[]) =>
     req<{ ok: boolean }>(`/api/profiles/${id}/verify-pin`, { method: 'POST', body: JSON.stringify({ pin }) }),
