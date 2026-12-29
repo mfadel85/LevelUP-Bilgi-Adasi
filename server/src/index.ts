@@ -1983,6 +1983,6 @@ const lanIps = Object.values(os.networkInterfaces())
   .filter((n): n is os.NetworkInterfaceInfo => Boolean(n && n.family === 'IPv4' && !n.internal))
   .map((n) => n.address);
 
-console.log(`Bilgi Ormanı hazır!`);
+console.log(`PatiBilge hazır!`);
 console.log(`  Bu bilgisayar: http://localhost:${PORT}`);
 for (const ip of lanIps) console.log(`  Ev ağı (tablet/telefon): http://${ip}:${PORT}`);

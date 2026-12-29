@@ -58,7 +58,7 @@ export function TopBar({ backTo, title }: Props) {
                 </div>
               </button>
             ) : (
-              <span className="font-black text-lg text-sky-700">🌳 Bilgi Ormanı</span>
+              <span className="font-black text-lg text-sky-900">🐾 PatiBilge</span>
             )}
             {title && <span className="hidden md:inline font-extrabold text-slate-500 ml-2">/ {title}</span>}
           </div>

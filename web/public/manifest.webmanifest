@@ -1,6 +1,6 @@
 {
-  "name": "Bilgi Ormanı",
-  "short_name": "Bilgi Ormanı",
+  "name": "PatiBilge",
+  "short_name": "PatiBilge",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f0f9ff",

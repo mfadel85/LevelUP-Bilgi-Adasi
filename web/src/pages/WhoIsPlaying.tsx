@@ -106,7 +106,7 @@ export function WhoIsPlaying() {
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-8 flex flex-col items-center justify-center gap-8">
         <Mascot
           pose="happy"
-          message={bootstrap?.needsSetup ? 'Bilgi Ormanı\'na hoş geldin! Hadi ilk kurulumu yapalım.' : 'Hoş geldin! Bugün kim oynuyor?'}
+          message={bootstrap?.needsSetup ? 'PatiBilge\'ye hoş geldin! Hadi ilk kurulumu yapalım.' : 'Hoş geldin! Bugün kim oynuyor?'}
           size={96}
         />
 
