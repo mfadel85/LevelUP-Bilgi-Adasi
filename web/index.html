@@ -2,11 +2,11 @@
 <html lang="tr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#7cc6fe" />
-    <meta name="description" content="PatiBilge — 6-10 yaş arası çocuklar için reklamsız, güvenli ve oyunlaştırılmış Matematik, Türkçe, kitap okuma, bilmece, günlük alışkanlık takibi ve evrimleşen evcil dost platformu. Kayıtsız hemen dene!" />
+    <meta name="description" content="PatiBilge — 6-10 yaş arası çocuklar için reklamsız, güvenli ve oyunlaştırılmış Matematik, Türkçe, kitap okuma, 245+ bilmece, günlük alışkanlık takibi ve evrimleşen evcil dost platformu. Kayıtsız hemen dene!" />
     <meta name="keywords" content="PatiBilge, ilkokul eğitim uygulaması, çocuk alışkanlık takibi, 1. sınıf matematik, 4. sınıf türkçe, çocuk bilmeceleri, reklamsız eğitim oyunu, kitap okuma takibi" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="tr_TR" />
@@ -17,6 +17,9 @@
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="PatiBilge — Çocuklar İçin Oyunlu Öğrenme & Alışkanlık Takibi" />
     <meta name="twitter:description" content="Reklamsız, güvenli ve eğlenceli ilkokul platformu. Yumurtanı seç, kayıtsız hemen dene!" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
     <link rel="icon" type="image/png" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -24,20 +27,53 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "PatiBilge",
-        "url": "https://patibilge.com",
-        "applicationCategory": "EducationalApplication",
-        "operatingSystem": "Web, Android",
-        "inLanguage": "tr",
-        "isAccessibleForFree": true,
-        "audience": {
-          "@type": "EducationalAudience",
-          "educationalRole": "student",
-          "suggestedMinAge": 6,
-          "suggestedMaxAge": 10
-        },
-        "description": "6-10 yaş arası ilkokul öğrencileri için reklamsız Matematik, Türkçe, kitap okuma, bilmece, günlük alışkanlık takibi ve evrimleşen evcil dost platformu."
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "name": "PatiBilge",
+            "url": "https://patibilge.com",
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "Web, Android",
+            "inLanguage": "tr",
+            "isAccessibleForFree": true,
+            "audience": {
+              "@type": "EducationalAudience",
+              "educationalRole": "student",
+              "suggestedMinAge": 6,
+              "suggestedMaxAge": 10
+            },
+            "description": "6-10 yaş arası ilkokul öğrencileri için reklamsız Matematik, Türkçe, kitap okuma, bilmece, günlük alışkanlık takibi ve evrimleşen evcil dost platformu."
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "PatiBilge gerçekten tamamen reklamsız mı?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Evet. PatiBilge içinde üçüncü parti reklamlar, açılır pencereler, dış sosyal sohbet veya çocukları yanıltan paralı sandık mekanikleri kesinlikle yoktur."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Kayıt olmadan deneyebilir miyiz?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Evet! Kayıtsız Deneme sayfasında çocuğunuz 90 saniyede kendi yumurtasını seçip 4 soruluk mini besleme macerasını çözebilir; beğendiğinizde yumurtası ve XP'siyle ücretsiz ebeveyn hesabına aktarabilirsiniz."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Hangi yaş ve dersler için uygundur?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "6-10 yaş (1.-4. sınıf) çocuklar için Matematik, Türkçe, Fen Bilimleri, kitap okuma takibi, 245+ bilmece ve günlük alışkanlık yıldızları içerir."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
   </head>
